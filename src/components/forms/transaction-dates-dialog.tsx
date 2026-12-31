@@ -120,7 +120,7 @@ export function TransactionDatesDialog({ assets, open, onOpenChange, onSubmit }:
                           <Badge variant={tx.type === 'buy' ? 'secondary' : 'outline'} className="mr-2 w-[72px] justify-center">
                             {tx.type === 'buy' ? 'Acquisto' : 'Vendita'}
                           </Badge>
-                          <span className="tabular">{formatNumber(tx.quantity)} × <Money value={tx.price} currency={asset.currency} /></span>
+                          <span className="tabular">{formatNumber(tx.quantity)} × <Money price value={tx.price} currency={asset.currency} /></span>
                         </span>
                         <span role="cell" className="flex flex-col items-end">
                           <Input

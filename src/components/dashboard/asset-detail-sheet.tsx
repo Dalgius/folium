@@ -116,14 +116,14 @@ export function AssetDetailSheet({
               <Metric label="Quantità">{formatNumber(holding.quantity ?? 0)}</Metric>
               <Metric label="Peso sul patrimonio"><span className="tabular">{formatPercent(holding.weight, { signed: false, digits: 1 })}</span></Metric>
               <Metric label="Prezzo attuale">
-                {holding.price !== undefined ? <Money value={holding.price} currency={asset.currency} /> : '—'}
+                {holding.price !== undefined ? <Money price value={holding.price} currency={asset.currency} /> : '—'}
                 {asset.lastUpdated && (
                   <p className={cn('text-xs font-normal', isStale(asset) ? 'text-cat-4' : 'text-muted-foreground')}>
                     {isStale(asset) ? 'non aggiornato, ' : ''}del {fmtDate(asset.lastUpdated, 'd MMM, HH:mm')}
                   </p>
                 )}
               </Metric>
-              <Metric label="Prezzo medio di carico"><Money value={holding.avgPrice ?? 0} currency={asset.currency} /></Metric>
+              <Metric label="Prezzo medio di carico"><Money price value={holding.avgPrice ?? 0} currency={asset.currency} /></Metric>
               <Metric label="Investito"><Money value={holding.costBasis ?? 0} currency={asset.currency} /></Metric>
               <Metric label={dayLabel === 'oggi' ? 'Oggi' : 'Ultima seduta'}>{holding.dayChangePct !== undefined ? <Trend pct={holding.dayChangePct} /> : '—'}</Metric>
               {Math.abs(holding.realized ?? 0) > 0.005 && (
@@ -165,17 +165,20 @@ export function AssetDetailSheet({
               ) : (
                 <ul className="divide-y rounded-lg border">
                   {transactions.map(tx => (
-                    <li key={tx.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
-                      <Badge variant={tx.type === 'buy' ? 'secondary' : 'outline'} className="w-[72px] justify-center">
-                        {tx.type === 'buy' ? 'Acquisto' : 'Vendita'}
-                      </Badge>
-                      <div className="min-w-0 flex-1">
-                        <p className="tabular">{formatNumber(tx.quantity)} × <Money value={tx.price} currency={asset.currency} /></p>
-                        <p className="text-xs text-muted-foreground">
-                          {fmtDate(tx.date)}{tx.fees ? <> · comm. <Money value={tx.fees} currency={asset.currency} /></> : null}
-                        </p>
+                    <li key={tx.id} className="flex items-center gap-1 py-2.5 pl-3 pr-1 text-sm">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                          <span className="tabular">{formatNumber(tx.quantity)} × <Money price value={tx.price} currency={asset.currency} /></span>
+                          <Money value={tx.quantity * tx.price} currency={asset.currency} className="font-medium" />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                          <Badge variant={tx.type === 'buy' ? 'secondary' : 'outline'} className="px-1.5 py-0 text-[11px] font-medium">
+                            {tx.type === 'buy' ? 'Acquisto' : 'Vendita'}
+                          </Badge>
+                          <span>{fmtDate(tx.date)}</span>
+                          {tx.fees ? <span>comm. <Money value={tx.fees} currency={asset.currency} /></span> : null}
+                        </div>
                       </div>
-                      <Money value={tx.quantity * tx.price} currency={asset.currency} className="font-medium" />
                       <Button
                         variant="ghost"
                         size="icon-sm"

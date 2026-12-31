@@ -339,7 +339,7 @@ export function ImportDirecta({ assets, onImport, onBack }: ImportDirectaProps) 
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                   <p className="truncate text-sm font-medium" title={row.position.name}>{displayName(row)}</p>
                   <p className="text-sm tabular">
-                    {formatNumber(row.position.quantity)} × <Money value={row.position.avgPrice} currency={row.position.currency} />
+                    {formatNumber(row.position.quantity)} × <Money price value={row.position.avgPrice} currency={row.position.currency} />
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

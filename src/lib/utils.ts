@@ -25,6 +25,8 @@ export function formatCurrency(amount: number, currency: Currency = 'EUR', optio
     return formatter(`cur-${currency}-${signed}-${compact}`, {
       style: 'currency',
       currency,
+      // In italiano Intl omette il punto con quattro cifre (4311,31): lo si chiede sempre
+      useGrouping: 'always',
       signDisplay: signed ? 'exceptZero' : 'auto',
       notation: compact ? 'compact' : 'standard',
       minimumFractionDigits: compact ? 0 : 2,
@@ -35,11 +37,36 @@ export function formatCurrency(amount: number, currency: Currency = 'EUR', optio
   }
 }
 
+/** Decimali di un prezzo unitario: più il prezzo è piccolo, più ne servono (crypto, azioni sotto l'euro). */
+function priceDigits(price: number) {
+  const abs = Math.abs(price);
+  if (abs === 0 || abs >= 100) return 2;
+  if (abs >= 1) return 4;
+  return abs >= 0.01 ? 6 : 8;
+}
+
+/** Prezzo unitario di un titolo: almeno due decimali, di più se il prezzo li richiede. */
+export function formatPrice(price: number, currency: Currency = 'EUR') {
+  const digits = priceDigits(price);
+  try {
+    return formatter(`price-${currency}-${digits}`, {
+      style: 'currency',
+      currency,
+      useGrouping: 'always',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: digits,
+    }).format(price);
+  } catch {
+    return `${price.toFixed(digits)} ${currency}`;
+  }
+}
+
 /** Percentuale da valore decimale (0.025 → +2,50%). */
 export function formatPercent(value: number, options: { signed?: boolean; digits?: number } = {}) {
   const { signed = true, digits = 2 } = options;
   return formatter(`pct-${signed}-${digits}`, {
     style: 'percent',
+    useGrouping: 'always',
     signDisplay: signed ? 'exceptZero' : 'auto',
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
@@ -48,7 +75,7 @@ export function formatPercent(value: number, options: { signed?: boolean; digits
 
 /** Numero con fino a `maxDigits` decimali (quantità, prezzi). */
 export function formatNumber(value: number, maxDigits = 4) {
-  return formatter(`num-${maxDigits}`, { maximumFractionDigits: maxDigits }).format(value);
+  return formatter(`num-${maxDigits}`, { maximumFractionDigits: maxDigits, useGrouping: 'always' }).format(value);
 }
 
 /** Classe di colore per valori positivi/negativi. */

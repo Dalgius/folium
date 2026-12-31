@@ -118,7 +118,7 @@ export function AllocationCard({ holdings, loading }: { holdings: Holding[]; loa
                   <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: slice.color }} aria-hidden />
                   <span className="truncate">{slice.label}</span>
                 </span>
-                <span className="mt-0.5 flex items-baseline gap-2 pl-[18px] text-xs sm:mt-0 sm:flex-row-reverse sm:gap-3 sm:pl-0 sm:text-sm">
+                <span className="mt-0.5 flex flex-wrap items-baseline gap-x-2 pl-[18px] text-xs sm:mt-0 sm:flex-nowrap sm:flex-row-reverse sm:gap-3 sm:pl-0 sm:text-sm">
                   <span className="font-medium tabular sm:w-14 sm:text-right">{formatPercent(slice.share, { signed: false, digits: 1 })}</span>
                   <Money value={slice.value} className="text-muted-foreground" />
                 </span>

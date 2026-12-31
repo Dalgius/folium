@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { endOfMonth, format, parseISO, startOfMonth, startOfYear, subMonths } from 'date-fns';
+import { endOfMonth, format, parseISO, startOfMonth, startOfYear, subDays, subMonths } from 'date-fns';
 import { it } from 'date-fns/locale';
 import type { Asset } from '@/types';
 import { netWorthChange, type FxRates, type NetWorthChange } from '@/lib/portfolio';
@@ -35,7 +35,7 @@ export function NetWorthChangeCard({ assets, fx }: NetWorthChangeCardProps) {
         key: 'year',
         title: 'Da inizio anno',
         startOfPeriod: format(startOfYear(today), 'yyyy-MM-dd'),
-        result: netWorthChange(points, format(startOfYear(today), 'yyyy-MM-dd')),
+        result: netWorthChange(points, format(subDays(startOfYear(today), 1), 'yyyy-MM-dd')),
       },
     ];
   }, [points]);
@@ -43,7 +43,7 @@ export function NetWorthChangeCard({ assets, fx }: NetWorthChangeCardProps) {
   if (!loading && periods.every(p => !p.result)) return null;
 
   return (
-    <div className="grid grid-cols-2 gap-3 sm:gap-4">
+    <div className="grid grid-cols-1 gap-3 min-[350px]:grid-cols-2 sm:gap-4">
       {periods.map(p => (
         <Card key={p.key} className="p-3.5 sm:p-5" role="region" aria-label={p.title}>
           {loading ? (
@@ -84,7 +84,7 @@ function Period({ title, startOfPeriod, result }: { title: string; startOfPeriod
       <Trend pct={result.pct} showIcon={false} className="block text-xs sm:hidden" />
       <Trend value={result.change} pct={result.pct} className="mt-1.5 hidden text-xl font-semibold sm:inline-flex" />
       <dl className="mt-3 space-y-1.5 text-xs sm:text-sm">
-        <div className="flex items-center justify-between gap-2 sm:gap-3">
+        <div className="sm:flex sm:items-center sm:justify-between sm:gap-3">
           <dt className="flex items-center gap-1 text-muted-foreground sm:gap-1.5">
             <span className="sm:hidden">Mercati</span>
             <span className="hidden sm:inline">Rendimento dei mercati</span>
@@ -92,7 +92,7 @@ function Period({ title, startOfPeriod, result }: { title: string; startOfPeriod
           </dt>
           <dd><Money value={result.market} signed className="font-medium" /></dd>
         </div>
-        <div className="flex items-center justify-between gap-2 sm:gap-3">
+        <div className="sm:flex sm:items-center sm:justify-between sm:gap-3">
           <dt className="flex items-center gap-1 text-muted-foreground sm:gap-1.5">
             <span className="sm:hidden">Risparmi</span>
             <span className="hidden sm:inline">Risparmi e altre variazioni</span>

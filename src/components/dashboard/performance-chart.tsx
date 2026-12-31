@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
-import { LineChart } from 'lucide-react';
+import { AlertTriangle, LineChart } from 'lucide-react';
 import type { Asset } from '@/types';
 import type { FxRates, HistoryPoint } from '@/lib/portfolio';
 import { periodReturn } from '@/lib/portfolio';
@@ -16,7 +16,7 @@ import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Segmented } from '@/components/segmented';
 import { HINTS, InfoHint } from '@/components/info-hint';
-import { formatCurrency } from '@/lib/utils';
+import { formatCurrency, formatNumber } from '@/lib/utils';
 
 type Mode = 'netWorth' | 'investments';
 
@@ -60,7 +60,7 @@ export function PerformanceChart({ assets, fx, hasInvestments }: PerformanceChar
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const { hidden } = usePrivacy();
   const mode: Mode = hasInvestments ? modeState : 'netWorth';
-  const { points, loading } = usePortfolioHistory(assets, fx, period);
+  const { points, loading, missing } = usePortfolioHistory(assets, fx, period);
 
   // Letto dopo il montaggio per non creare differenze con il rendering sul server
   useEffect(() => {
@@ -105,7 +105,7 @@ export function PerformanceChart({ assets, fx, hasInvestments }: PerformanceChar
   }, [data]);
   const yRange = yDomain ? yDomain[1] - yDomain[0] : 0;
   const yTick = (v: number) =>
-    yRange >= 5000 ? formatCurrency(v, 'EUR', { compact: true }) : `${Math.round(v).toLocaleString('it-IT')} €`;
+    yRange >= 5000 ? formatCurrency(v, 'EUR', { compact: true }) : `${formatNumber(v, 0)} €`;
   const lastInvested = data.length ? data[data.length - 1].invested : 0;
   const investedVisible = !!yDomain && lastInvested >= yDomain[0] && lastInvested <= yDomain[1];
 
@@ -272,6 +272,16 @@ export function PerformanceChart({ assets, fx, hasInvestments }: PerformanceChar
           </ResponsiveContainer>
         )}
       </div>
+
+      {missing.length > 0 && !isEmpty && (
+        <p className="mt-3 flex items-start gap-2 text-xs text-muted-foreground">
+          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-cat-4" aria-hidden />
+          <span>
+            Prezzi storici non disponibili per {missing.length > 3 ? `${missing.length} titoli` : missing.join(', ')}: in questo grafico
+            {missing.length === 1 ? ' è valorizzato' : ' sono valorizzati'} al prezzo medio di carico.
+          </span>
+        </p>
+      )}
     </Card>
   );
 }

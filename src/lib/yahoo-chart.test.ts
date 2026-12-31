@@ -110,6 +110,23 @@ describe('route Edge', () => {
     expect((await historyRoute(new Request('https://folium.test/api/history?symbols=ISP.MI&range=1d&interval=1s'))).status).toBe(400);
   });
 
+  it('storico incompleto per un errore temporaneo: cache breve, per riprovare presto', async () => {
+    const respond = (status: number) => vi.fn(async (url: string) => {
+      const symbol = decodeURIComponent(new URL(url).pathname.split('/').pop()!);
+      return symbol === 'KO.MI' ? new Response('errore', { status }) : Response.json(chart(symbol));
+    });
+    const request = () => historyRoute(new Request('https://folium.test/api/history?symbols=ISP.MI,KO.MI&start=2026-10-01'));
+
+    vi.stubGlobal('fetch', respond(429));
+    const partial = await request();
+    expect(Object.keys((await partial.json()).errors)).toEqual(['KO.MI']);
+    expect(partial.headers.get('Cache-Control')).toBe('public, s-maxage=60');
+
+    // Un simbolo inesistente non migliora riprovando: resta la cache lunga
+    vi.stubGlobal('fetch', respond(404));
+    expect((await request()).headers.get('Cache-Control')).toMatch(/s-maxage=21600/);
+  });
+
   it('restituisce lo storico e valida la data di inizio', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(chart(decodeURIComponent(new URL(url).pathname.split('/').pop()!)))));
     const ok = await historyRoute(new Request('https://folium.test/api/history?symbols=ISP.MI&start=2026-10-01'));

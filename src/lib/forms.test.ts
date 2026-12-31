@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAmount, parseDecimal } from './forms';
+import { parseAmount, parseDecimal, requiredNumber } from './forms';
 
 describe('parseAmount', () => {
   it('negli importi il punto separa le migliaia', () => {
@@ -14,5 +14,12 @@ describe('parseAmount', () => {
 
   it('parseDecimal resta invariato per prezzi e quantità', () => {
     expect(parseDecimal('6.237')).toBe(6.237);
+  });
+
+  it('accetta gli importi da un milione in su con i punti delle migliaia', () => {
+    expect(parseDecimal('1.250.000')).toBe(1250000);
+    expect(parseDecimal('-1.250.000')).toBe(-1250000);
+    expect(requiredNumber({ min: 0 }).safeParse('1.250.000').success).toBe(true);
+    expect(requiredNumber().safeParse('1.25.000').success).toBe(false);
   });
 });

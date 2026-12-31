@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { format, parseISO, startOfYear, subDays, subMonths, subYears } from 'date-fns';
 import type { Asset } from '@/types';
 import { isMarketAsset } from '@/lib/asset-types';
-import { buildHistory, buildIntradayHistory, dayKey, todayKey, type FxRates, type PricePoint } from '@/lib/portfolio';
+import { buildHistory, buildIntradayHistory, computePosition, dayKey, todayKey, type FxRates, type PricePoint } from '@/lib/portfolio';
 import {
   getFxHistory,
   getIntradayFxHistory,
@@ -42,7 +42,8 @@ export function firstActivity(assets: Asset[]): string {
   return days.length ? days.sort()[0] : format(subMonths(new Date(), 1), 'yyyy-MM-dd');
 }
 
-function periodStart(period: Period, assets: Asset[]): string {
+/** Primo giorno del grafico. */
+export function periodStart(period: Period, assets: Asset[]): string {
   const today = new Date();
   const first = firstActivity(assets);
   let start: Date;
@@ -50,13 +51,22 @@ function periodStart(period: Period, assets: Asset[]): string {
     case '1G': start = subDays(today, 1); break;
     case '1S': start = subDays(today, 7); break;
     case '1M': start = subMonths(today, 1); break;
-    case 'YTD': start = startOfYear(today); break;
+    // Il confronto è con la chiusura del 31 dicembre, così il 1° gennaio è già compreso
+    case 'YTD': start = subDays(startOfYear(today), 1); break;
     case '1A': start = subYears(today, 1); break;
     case 'MAX': return first;
   }
   const key = format(start, 'yyyy-MM-dd');
   // Non partire prima della prima attività: il grafico sarebbe piatto a zero
   return key < first ? first : key;
+}
+
+/** Titoli in portafoglio senza prezzi storici: nel grafico valgono il prezzo medio di carico. */
+export function missingHistory(assets: Asset[], prices: Record<string, PricePoint[]>): string[] {
+  return assets
+    .filter(a => isMarketAsset(a.type) && a.ticker && computePosition(a.transactions).quantity > 0)
+    .map(a => a.ticker!.toUpperCase())
+    .filter(ticker => !prices[ticker]?.length);
 }
 
 interface MarketData {
@@ -138,5 +148,7 @@ export function usePortfolioHistory(assets: Asset[], fx: FxRates, period: Period
     return buildHistory({ assets, prices, fxHistory: data.fxHistory, fxNow: fx, start, end: today });
   }, [data, assets, fx, start, intraday, period]);
 
-  return { points, loading, error };
+  const missing = useMemo(() => (data && !loading ? missingHistory(assets, data.prices) : []), [assets, data, loading]);
+
+  return { points, loading, error, missing };
 }

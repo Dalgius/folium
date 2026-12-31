@@ -179,7 +179,7 @@ export function SecurityForm({ assets, onSubmit, onBack }: { assets: Asset[]; on
                 <p className="truncate font-medium">{existing?.name ?? selected.quote?.name ?? selected.result.name}</p>
                 <p className="truncate text-xs text-muted-foreground">
                   {selected.result.ticker} · {selected.result.exchange}
-                  {loadingQuote ? ' · caricamento prezzo…' : selected.quote ? <> · <Money value={selected.quote.price} currency={currency} /></> : ' · prezzo non disponibile'}
+                  {loadingQuote ? ' · caricamento prezzo…' : selected.quote ? <> · <Money price value={selected.quote.price} currency={currency} /></> : ' · prezzo non disponibile'}
                 </p>
               </div>
               <Button type="button" variant="ghost" size="icon-sm" onClick={() => { setSelected(null); form.reset(); }} aria-label="Cambia titolo">
