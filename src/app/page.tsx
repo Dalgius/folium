@@ -7,6 +7,7 @@ import { usePortfolio } from '@/hooks/use-portfolio';
 import { useTab } from '@/hooks/use-tab';
 import { isMarketAsset } from '@/lib/asset-types';
 import { dayChangeLabel, isStale } from '@/lib/portfolio';
+import { linkedMovements } from '@/lib/trades';
 import { AppHeader } from '@/components/dashboard/app-header';
 import { AppNav } from '@/components/dashboard/app-nav';
 import { MovementsList } from '@/components/dashboard/movements-list';
@@ -131,15 +132,18 @@ export default function Dashboard() {
         onOpenChange={closeDialog}
         initialKind={dialog?.kind === 'add' ? dialog.initial : null}
         assets={assets}
+        fx={fx}
         onCreate={portfolio.create}
         onImport={items => portfolio.importPositions(items, { onFixDates: () => setDialog({ kind: 'dates' }) })}
       />
       <TransactionDialog
         asset={dialogAsset}
+        assets={assets}
+        fx={fx}
         transaction={dialog?.kind === 'transaction' && dialog.txId ? dialogAsset?.transactions?.find(t => t.id === dialog.txId) ?? null : null}
         open={dialog?.kind === 'transaction'}
         onOpenChange={closeDialog}
-        onSubmit={(assetId, tx, txId) => (txId ? portfolio.updateTransaction(assetId, txId, tx) : portfolio.addTransaction(assetId, tx))}
+        onSubmit={(assetId, tx, cash, txId) => (txId ? portfolio.updateTransaction(assetId, txId, tx, cash) : portfolio.addTransaction(assetId, tx, cash))}
       />
       <BalanceDialog asset={dialogAsset} open={dialog?.kind === 'balance'} onOpenChange={closeDialog} onSubmit={portfolio.setBalance} />
       <CashMovementDialog
@@ -158,7 +162,7 @@ export default function Dashboard() {
         open={dialog?.kind === 'delete'}
         onOpenChange={closeDialog}
         title={`Eliminare ${dialogAsset?.name ?? "l'asset"}?`}
-        description="Verranno eliminati anche lo storico delle operazioni e dei saldi. Potrai annullare per qualche secondo dal messaggio di conferma."
+        description={`Verranno eliminati anche lo storico delle operazioni e dei saldi${dialogAsset && linkedMovements(assets, dialogAsset.id).length ? ', e i movimenti collegati sui conti: il loro saldo cambierà' : ''}. Potrai annullare per qualche secondo dal messaggio di conferma.`}
         onConfirm={async () => {
           if (!dialogAsset) return;
           const id = dialogAsset.id;
@@ -169,6 +173,7 @@ export default function Dashboard() {
 
       <AssetDetailSheet
         holding={selected}
+        assets={assets}
         open={!!selected}
         onOpenChange={open => !open && setSelectedId(null)}
         onAction={handleAction}

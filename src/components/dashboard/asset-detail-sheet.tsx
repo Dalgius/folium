@@ -7,6 +7,7 @@ import { Area, AreaChart, ResponsiveContainer, Tooltip, YAxis } from 'recharts';
 import { ArrowLeftRight, ArrowDownUp, Pencil, RotateCcw, Trash2, Wallet, X } from 'lucide-react';
 import type { Holding } from '@/lib/portfolio';
 import { accountLedger, isStale, sortBalances, sortTransactions } from '@/lib/portfolio';
+import { linkedCash, type LinkedCash } from '@/lib/trades';
 import type { Asset } from '@/types';
 import { typeMeta } from '@/lib/asset-types';
 import { assetClassOf, classMeta } from '@/lib/asset-classes';
@@ -23,6 +24,7 @@ import type { HoldingAction } from '@/components/dashboard/holdings-list';
 
 interface AssetDetailSheetProps {
   holding: Holding | null;
+  assets: Asset[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAction: (action: HoldingAction, assetId: string) => void;
@@ -48,6 +50,7 @@ function Metric({ label, children, className }: { label: string; children: React
 
 export function AssetDetailSheet({
   holding,
+  assets,
   open,
   onOpenChange,
   onAction,
@@ -177,6 +180,7 @@ export function AssetDetailSheet({
                           </Badge>
                           <span>{fmtDate(tx.date)}</span>
                           {tx.fees ? <span>comm. <Money value={tx.fees} currency={asset.currency} /></span> : null}
+                          <SettledOn cash={linkedCash(assets, asset.id, tx.id)} buy={tx.type === 'buy'} currency={asset.currency} />
                         </div>
                       </div>
                       <Button
@@ -206,6 +210,7 @@ export function AssetDetailSheet({
               onRestart={() => onAction('restart', asset.id)}
               onEdit={id => onEditCashMovement(asset.id, id)}
               onDelete={id => onDeleteCashMovement(asset.id, id)}
+              onEditTrade={trade => onEditTransaction(trade.assetId, trade.txId)}
             />
           ) : (
             <section>
@@ -238,8 +243,28 @@ export function AssetDetailSheet({
 
 const LEDGER_LABEL = { opening: 'Saldo iniziale', snapshot: 'Saldo registrato', adjustment: 'Allineamento', movement: '' } as const;
 
+/** Conto su cui è stata regolata un'operazione, con l'importo se in un'altra valuta. */
+function SettledOn({ cash, buy, currency }: { cash: LinkedCash | null; buy: boolean; currency: string }) {
+  if (!cash) return null;
+  const { account, movement } = cash;
+  return (
+    <span>
+      {buy ? 'da' : 'su'} {account.name}
+      {account.currency !== currency && <> (<Money value={Math.abs(movement.amount)} currency={account.currency} />)</>}
+    </span>
+  );
+}
+
+interface LedgerSectionProps {
+  asset: Asset;
+  onRestart: () => void;
+  onEdit: (id: string) => void;
+  onDelete: (id: string) => void;
+  onEditTrade: (trade: { assetId: string; txId: string }) => void;
+}
+
 /** Libro del conto corrente: ogni riga con il saldo dopo il movimento. */
-function LedgerSection({ asset, onRestart, onEdit, onDelete }: { asset: Asset; onRestart: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void }) {
+function LedgerSection({ asset, onRestart, onEdit, onDelete, onEditTrade }: LedgerSectionProps) {
   const entries = accountLedger(asset).reverse();
   const legacySnapshots = (asset.balanceHistory?.length ?? 0) > 1;
 
@@ -263,7 +288,7 @@ function LedgerSection({ asset, onRestart, onEdit, onDelete }: { asset: Asset; o
           return (
             <li key={e.key} className={cn('flex items-center gap-3 px-3 py-2.5 text-sm', e.excluded && 'opacity-60', e.kind === 'opening' && 'bg-muted/40')}>
               <div className="min-w-0 flex-1">
-                <p className={cn('truncate', e.kind !== 'movement' && 'font-medium')}>{label}</p>
+                <p className={cn(e.trade ? 'line-clamp-2 break-words' : 'truncate', e.kind !== 'movement' && 'font-medium')}>{label}</p>
                 <p className="text-xs text-muted-foreground">
                   {fmtDate(e.date)}
                   {e.excluded && ' · prima del saldo iniziale, non conteggiato'}
@@ -279,7 +304,12 @@ function LedgerSection({ asset, onRestart, onEdit, onDelete }: { asset: Asset; o
                   <p className="text-xs text-muted-foreground">saldo <Money value={e.balance} currency={asset.currency} /></p>
                 )}
               </div>
-              {e.movementId ? (
+              {e.trade ? (
+                // Il movimento segue l'operazione: si modifica e si elimina solo da lì
+                <Button variant="ghost" size="sm" className="h-8 w-[92px] px-1 text-xs text-primary hover:text-primary sm:w-[76px]" onClick={() => onEditTrade(e.trade!)}>
+                  Operazione
+                </Button>
+              ) : e.movementId ? (
                 <>
                   <Button variant="ghost" size="icon-sm" aria-label="Modifica movimento" onClick={() => onEdit(e.movementId!)}>
                     <Pencil />
@@ -289,7 +319,7 @@ function LedgerSection({ asset, onRestart, onEdit, onDelete }: { asset: Asset; o
                   </Button>
                 </>
               ) : (
-                <span className="w-[88px] sm:w-[72px]" aria-hidden />
+                <span className="w-[92px] sm:w-[76px]" aria-hidden />
               )}
             </li>
           );

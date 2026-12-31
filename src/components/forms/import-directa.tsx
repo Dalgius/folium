@@ -8,14 +8,13 @@ import { isDirectaPortfolio, parseDirectaPortfolio, type DirectaPosition } from 
 import { todayInput } from '@/lib/forms';
 import { computePosition } from '@/lib/portfolio';
 import { getQuote, matchSecurities, searchSecurities, type Quote, type SecurityMatch } from '@/lib/market';
-import { newId } from '@/services/asset.service';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DialogFooter } from '@/components/ui/dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Money } from '@/components/money';
 import { AssetBadge } from '@/components/asset-icons';
-import { cn, formatNumber } from '@/lib/utils';
+import { cn, formatNumber, newId } from '@/lib/utils';
 
 const INSTITUTION = 'Directa';
 /** Scarto oltre il quale il prezzo Yahoo è considerato sospetto */

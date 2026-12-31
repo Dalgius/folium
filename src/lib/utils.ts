@@ -83,3 +83,8 @@ export function trendClass(value: number | null | undefined) {
   if (value == null || Math.abs(value) < 1e-9) return 'text-muted-foreground';
   return value > 0 ? 'text-positive' : 'text-negative';
 }
+
+export const newId = () =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : Math.random().toString(36).slice(2) + Date.now().toString(36);

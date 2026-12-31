@@ -55,10 +55,10 @@ describe('buildMovements', () => {
 describe('movementsToCsv', () => {
   it('usa ";" e la virgola decimale, con i testi tra virgolette se serve', () => {
     const csv = movementsToCsv(buildMovements(assets)).split('\n');
-    expect(csv[0]).toBe('Data;Asset;Tipo;Movimento;Descrizione;Quantità;Prezzo;Commissioni;Importo;Variazione;Valuta');
-    expect(csv[1]).toBe('2024-06-10;Vanguard FTSE All-World;ETF;Vendita;;4;120;1;479;;EUR');
-    expect(csv[3]).toBe('2024-03-05;"Conto ""principale""";Conto Bancario;Uscita;"Bolletta; luce";;;;-42,5;;EUR');
-    expect(csv[4]).toBe('2024-03-01;"Conto ""principale""";Conto Bancario;Saldo;;;;;1500;500;EUR');
+    expect(csv[0]).toBe('Data;Asset;Tipo;Movimento;Descrizione;Quantità;Prezzo;Commissioni;Importo;Variazione;Valuta;Conto');
+    expect(csv[1]).toBe('2024-06-10;Vanguard FTSE All-World;ETF;Vendita;;4;120;1;479;;EUR;');
+    expect(csv[3]).toBe('2024-03-05;"Conto ""principale""";Conto Bancario;Uscita;"Bolletta; luce";;;;-42,5;;EUR;');
+    expect(csv[4]).toBe('2024-03-01;"Conto ""principale""";Conto Bancario;Saldo;;;;;1500;500;EUR;');
   });
 });
 

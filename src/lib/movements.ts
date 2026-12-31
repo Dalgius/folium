@@ -2,7 +2,7 @@ import type { Asset, AssetType } from '@/types';
 import { isMarketAsset } from '@/lib/asset-types';
 import { BASE_CURRENCY, dayKey, fxRate, sortBalances, type FxRates } from '@/lib/portfolio';
 
-export type MovementKind = 'buy' | 'sell' | 'balance' | 'opening' | 'income' | 'expense' | 'adjustment';
+export type MovementKind = 'buy' | 'sell' | 'balance' | 'opening' | 'income' | 'expense' | 'adjustment' | 'settlement';
 
 /** Un evento nella storia del patrimonio: un'operazione su un titolo o un saldo registrato. */
 export interface Movement {
@@ -23,14 +23,24 @@ export interface Movement {
   change?: number;
   /** Descrizione delle entrate e uscite dei conti */
   description?: string;
+  /** Conto su cui è stata regolata l'operazione */
+  accountName?: string;
 }
 
 export const isTrade = (m: Movement) => m.kind === 'buy' || m.kind === 'sell';
-export const isCashFlow = (m: Movement) => m.kind === 'income' || m.kind === 'expense' || m.kind === 'adjustment';
+export const isCashFlow = (m: Movement) => m.kind === 'income' || m.kind === 'expense' || m.kind === 'adjustment' || m.kind === 'settlement';
 
-/** Tutti i movimenti, dal più recente. */
+/**
+ * Tutti i movimenti, dal più recente. Un'operazione regolata su un conto è una riga sola:
+ * il movimento del conto non si ripete, ma ne resta indicato il nome.
+ */
 export function buildMovements(assets: Asset[]): Movement[] {
   const list: Movement[] = [];
+  const trades = new Set(assets.flatMap(a => (a.transactions ?? []).map(t => `${a.id}:${t.id}`)));
+  const accounts = new Map<string, string>();
+  for (const a of assets) {
+    for (const m of a.cashMovements ?? []) if (m.trade) accounts.set(`${m.trade.assetId}:${m.trade.txId}`, a.name);
+  }
   for (const asset of assets) {
     const base = { assetId: asset.id, assetName: asset.name, assetType: asset.type, currency: asset.currency };
     if (isMarketAsset(asset.type)) {
@@ -46,6 +56,7 @@ export function buildMovements(assets: Asset[]): Movement[] {
           price: tx.price,
           fees: tx.fees,
           amount: tx.type === 'buy' ? gross + fees : gross - fees,
+          accountName: accounts.get(`${asset.id}:${tx.id}`),
         });
       }
     } else {
@@ -60,11 +71,12 @@ export function buildMovements(assets: Asset[]): Movement[] {
         });
       });
       for (const m of asset.cashMovements ?? []) {
+        if (m.trade && trades.has(`${m.trade.assetId}:${m.trade.txId}`)) continue;
         list.push({
           ...base,
           id: `${asset.id}:${m.id}`,
           date: dayKey(m.date) ?? m.date,
-          kind: m.kind === 'adjustment' ? 'adjustment' : m.amount >= 0 ? 'income' : 'expense',
+          kind: m.kind === 'adjustment' ? 'adjustment' : m.kind === 'trade' ? 'settlement' : m.amount >= 0 ? 'income' : 'expense',
           amount: m.amount,
           description: m.description,
         });
@@ -111,6 +123,7 @@ export const MOVEMENT_LABEL: Record<MovementKind, string> = {
   income: 'Entrata',
   expense: 'Uscita',
   adjustment: 'Allineamento',
+  settlement: 'Regolamento titoli',
 };
 
 const csvNumber = (n: number | undefined) => (n === undefined ? '' : String(Math.round(n * 1e6) / 1e6).replace('.', ','));
@@ -118,7 +131,7 @@ const csvText = (s: string) => (/[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` 
 
 /** CSV con separatore ";" e virgola decimale, come lo apre Excel in italiano. */
 export function movementsToCsv(movements: Movement[]): string {
-  const header = ['Data', 'Asset', 'Tipo', 'Movimento', 'Descrizione', 'Quantità', 'Prezzo', 'Commissioni', 'Importo', 'Variazione', 'Valuta'];
+  const header = ['Data', 'Asset', 'Tipo', 'Movimento', 'Descrizione', 'Quantità', 'Prezzo', 'Commissioni', 'Importo', 'Variazione', 'Valuta', 'Conto'];
   const rows = movements.map(m => [
     m.date,
     csvText(m.assetName),
@@ -131,6 +144,7 @@ export function movementsToCsv(movements: Movement[]): string {
     csvNumber(m.amount),
     csvNumber(m.change),
     m.currency,
+    csvText(m.accountName ?? ''),
   ].join(';'));
   return [header.join(';'), ...rows].join('\n');
 }
