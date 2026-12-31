@@ -5,6 +5,8 @@ import { ChevronRight, FileUp } from 'lucide-react';
 import type { Asset, AssetType, NewAsset } from '@/types';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AssetBadge } from '@/components/asset-icons';
+import type { FxRates } from '@/lib/portfolio';
+import type { CashLeg } from '@/lib/trades';
 import { SecurityForm } from '@/components/forms/security-form';
 import { AccountForm } from '@/components/forms/account-form';
 import { ImportDirecta, type ImportItem } from '@/components/forms/import-directa';
@@ -32,19 +34,20 @@ interface AddAssetDialogProps {
   onOpenChange: (open: boolean) => void;
   initialKind?: AddKind | null;
   assets: Asset[];
-  onCreate: (data: NewAsset) => Promise<boolean>;
+  fx: FxRates;
+  onCreate: (data: NewAsset, cash?: CashLeg | null) => Promise<boolean>;
   onImport: (items: ImportItem[]) => Promise<boolean>;
 }
 
-export function AddAssetDialog({ open, onOpenChange, initialKind, assets, onCreate, onImport }: AddAssetDialogProps) {
+export function AddAssetDialog({ open, onOpenChange, initialKind, assets, fx, onCreate, onImport }: AddAssetDialogProps) {
   const [kind, setKind] = useState<AddKind | null>(initialKind ?? null);
 
   useEffect(() => {
     if (open) setKind(initialKind ?? null);
   }, [open, initialKind]);
 
-  const submit = async (data: NewAsset) => {
-    const ok = await onCreate(data);
+  const submit = async (data: NewAsset, cash: CashLeg | null = null) => {
+    const ok = await onCreate(data, cash);
     if (ok) onOpenChange(false);
     return ok;
   };
@@ -92,7 +95,7 @@ export function AddAssetDialog({ open, onOpenChange, initialKind, assets, onCrea
           </div>
         )}
 
-        {kind === 'security' && <SecurityForm assets={assets} onSubmit={submit} onBack={back} />}
+        {kind === 'security' && <SecurityForm assets={assets} fx={fx} onSubmit={submit} onBack={back} />}
         {kind === 'import' && (
           <ImportDirecta
             assets={assets}

@@ -45,8 +45,9 @@ export function MovementsList({ assets, fx, loading, onSelect }: MovementsListPr
   const query = search.trim().toLowerCase();
   const filtered = useMemo(() => all.filter(m => {
     if (filter === 'trades' && !isTrade(m)) return false;
-    if (filter === 'accounts' && isTrade(m)) return false;
-    return !query || m.assetName.toLowerCase().includes(query) || !!m.description?.toLowerCase().includes(query);
+    // Le operazioni regolate su un conto sono anche movimenti di quel conto
+    if (filter === 'accounts' && isTrade(m) && !m.accountName) return false;
+    return !query || [m.assetName, m.description, m.accountName].some(text => text?.toLowerCase().includes(query));
   }), [all, filter, query]);
   // Totali su tutto il mese, anche se l'elenco ne mostra solo una parte
   const totals = useMemo(() => monthlyCashFlow(filtered, fx), [filtered, fx]);
@@ -146,7 +147,7 @@ function MovementRow({ movement: m, onSelect }: { movement: Movement; onSelect: 
         <AssetBadge type={m.assetType} size="sm" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{m.assetName}</span>
-          <span className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span className={cn('flex items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground', m.accountName && 'flex-wrap sm:flex-nowrap')}>
             <Badge variant={m.kind === 'sell' || m.kind === 'expense' ? 'outline' : 'secondary'} className="px-1.5 py-0 text-[11px] font-medium">{MOVEMENT_LABEL[m.kind]}</Badge>
             {trade && (
               <span className="truncate tabular">
@@ -154,6 +155,7 @@ function MovementRow({ movement: m, onSelect }: { movement: Movement; onSelect: 
               </span>
             )}
             {m.description && <span className="truncate">{m.description}</span>}
+            {m.accountName && <span className="min-w-0 basis-full truncate sm:basis-auto">{m.kind === 'buy' ? 'da' : 'su'} {m.accountName}</span>}
           </span>
         </span>
         <span className="shrink-0 text-right text-sm">

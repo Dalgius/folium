@@ -5,13 +5,15 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import type { Asset, Transaction, TransactionType } from '@/types';
-import { computePosition, dayKey, lastPrice } from '@/lib/portfolio';
+import { computePosition, dayKey, lastPrice, type FxRates } from '@/lib/portfolio';
+import { lastAccountId, linkedCash, type CashLeg } from '@/lib/trades';
 import { notInFuture, optionalNumber, optionalNumberValue, parseDecimal, requiredDate, requiredNumber, toInput, todayInput } from '@/lib/forms';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Form } from '@/components/ui/form';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/segmented';
 import { TextField } from '@/components/forms/fields';
+import { CashLegField, useCashLeg } from '@/components/forms/cash-leg-field';
 import { Money } from '@/components/money';
 import { formatNumber } from '@/lib/utils';
 
@@ -24,16 +26,22 @@ const baseSchema = z.object({
 
 type Values = z.infer<typeof baseSchema>;
 
+/** Totale con le commissioni: speso per un acquisto, incassato da una vendita. */
+const totalOf = (type: TransactionType, quantity: number, price: number, fees: number) =>
+  type === 'buy' ? quantity * price + fees : quantity * price - fees;
+
 interface TransactionDialogProps {
   asset: Asset | null;
+  assets: Asset[];
+  fx: FxRates;
   /** Operazione da modificare; se assente si registra una nuova operazione */
   transaction?: Transaction | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (assetId: string, tx: Omit<Transaction, 'id'>, txId?: string) => Promise<boolean>;
+  onSubmit: (assetId: string, tx: Omit<Transaction, 'id'>, cash: CashLeg | null, txId?: string) => Promise<boolean>;
 }
 
-export function TransactionDialog({ asset, transaction, open, onOpenChange, onSubmit }: TransactionDialogProps) {
+export function TransactionDialog({ asset, assets, fx, transaction, open, onOpenChange, onSubmit }: TransactionDialogProps) {
   const [type, setType] = useState<TransactionType>('buy');
   const isEdit = !!transaction;
   // In modifica la quantità disponibile non conta l'operazione stessa
@@ -47,6 +55,16 @@ export function TransactionDialog({ asset, transaction, open, onOpenChange, onSu
   });
 
   const form = useForm<Values>({ resolver: zodResolver(schema) });
+  const [date, quantity, price, fees] = form.watch(['date', 'quantity', 'price', 'fees']);
+  const total = totalOf(type, parseDecimal(quantity) || 0, parseDecimal(price) || 0, parseDecimal(fees) || 0);
+  const cashLeg = useCashLeg({
+    assets,
+    fx,
+    currency: asset?.currency ?? 'EUR',
+    assetId: asset?.id,
+    tx: { id: transaction?.id, type, date: date || todayInput() },
+    total,
+  });
 
   useEffect(() => {
     if (!open || !asset) return;
@@ -58,31 +76,35 @@ export function TransactionDialog({ asset, transaction, open, onOpenChange, onSu
         price: toInput(transaction.price, 6),
         fees: toInput(transaction.fees),
       });
+      const linked = linkedCash(assets, asset.id, transaction.id);
+      const before = totalOf(transaction.type, transaction.quantity, transaction.price, transaction.fees ?? 0);
+      cashLeg.reset(linked?.account.id ?? null, linked && before > 0 ? Math.abs(linked.movement.amount) / before : undefined);
     } else {
       setType('buy');
       form.reset({ date: todayInput(), quantity: '', price: toInput(lastPrice(asset), 4), fees: '' });
+      cashLeg.reset(lastAccountId(assets, asset));
     }
-  }, [open, asset, transaction, form]);
+    // Solo all'apertura: un aggiornamento dei prezzi non deve cancellare ciò che si sta scrivendo
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, asset?.id, transaction?.id]);
 
   if (!asset) return null;
-  const [quantity, price, fees] = form.watch(['quantity', 'price', 'fees']);
-  const gross = (parseDecimal(quantity) || 0) * (parseDecimal(price) || 0);
-  const total = type === 'buy' ? gross + (parseDecimal(fees) || 0) : gross - (parseDecimal(fees) || 0);
 
   async function submit(v: Values) {
+    if (!cashLeg.valid) return;
     const ok = await onSubmit(asset!.id, {
       type,
       date: v.date,
       quantity: parseDecimal(v.quantity),
       price: parseDecimal(v.price),
       fees: optionalNumberValue(v.fees),
-    }, transaction?.id);
+    }, cashLeg.leg, transaction?.id);
     if (ok) onOpenChange(false);
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{isEdit ? 'Modifica operazione' : 'Registra operazione'}</DialogTitle>
           <DialogDescription>
@@ -106,6 +128,7 @@ export function TransactionDialog({ asset, transaction, open, onOpenChange, onSu
               <TextField control={form.control} name="date" label="Data" type="date" max={todayInput()} />
               <TextField control={form.control} name="fees" label="Commissioni" inputMode="decimal" suffix={asset.currency} placeholder="0" />
             </div>
+            <CashLegField state={cashLeg} showErrors={form.formState.isSubmitted} />
             <div className="flex items-center justify-between rounded-lg bg-muted/60 px-3 py-2 text-sm">
               <span className="text-muted-foreground">{type === 'buy' ? 'Totale da investire' : 'Incasso netto'}</span>
               <Money value={total} currency={asset.currency} className="font-semibold" />

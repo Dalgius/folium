@@ -30,6 +30,8 @@ export interface Transaction {
   price: number;
   /** Commissioni nella valuta dell'asset */
   fees?: number;
+  /** Conto corrente su cui è stata regolata (vedi CashMovement.trade) */
+  accountId?: string;
 }
 
 /** Un saldo registrato in una certa data (conti e beni a valore manuale). */
@@ -40,7 +42,7 @@ export interface BalanceSnapshot {
   at?: string;
 }
 
-/** Entrata o uscita su un conto corrente, inserita a mano. */
+/** Movimento di un conto corrente: inserito a mano o creato da un'operazione su un titolo. */
 export interface CashMovement {
   id: string;
   /** yyyy-MM-dd */
@@ -50,8 +52,10 @@ export interface CashMovement {
   description?: string;
   /** Momento dell'inserimento (ISO) */
   createdAt: string;
-  /** "adjustment": allineamento con il saldo della banca */
-  kind?: 'adjustment';
+  /** "adjustment": allineamento con il saldo della banca; "trade": regolamento di un'operazione su un titolo */
+  kind?: 'adjustment' | 'trade';
+  /** Operazione da cui dipende: il movimento si modifica e si elimina solo da lì */
+  trade?: { assetId: string; txId: string };
 }
 
 export interface Asset {

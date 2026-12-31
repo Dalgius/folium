@@ -4,7 +4,11 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState } from
 import type { Asset, BalanceSnapshot, CashMovement, NewAsset, Transaction } from '@/types';
 import { isMarketAsset } from '@/lib/asset-types';
 import { adjustmentFor, buildHoldings, computePosition, summarize, upsertBalance, type FxRates } from '@/lib/portfolio';
-import { addAsset, deleteAsset, getAssets, newId, saveAsset, saveAssets, savePrices } from '@/services/asset.service';
+import {
+  changedAssets, detachTrades, linkedMovements, moveTradeDates, removeSecurity, removeTrade, restoreMovements, saveTrade, type CashLeg,
+} from '@/lib/trades';
+import { newId } from '@/lib/utils';
+import { addAsset, getAssets, newAssetId, saveAsset, saveAssets, savePrices } from '@/services/asset.service';
 import { getExchangeRates, getQuotes } from '@/lib/market';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
@@ -156,15 +160,27 @@ export function usePortfolio() {
 
   const findAsset = (id: string) => assetsRef.current.find(a => a.id === id);
 
+  /** Modifica locale visibile subito anche a chi legge assetsRef prima del prossimo render. */
+  const updateLocal = (fn: (list: Asset[]) => Asset[]) => {
+    assetsRef.current = fn(assetsRef.current);
+    setAssets(fn);
+  };
+
+  const mergeSaved = (saved: Asset[]) => {
+    const byId = new Map(saved.map(a => [a.id, a]));
+    setAssets(current => current.map(a => byId.get(a.id) ?? a));
+  };
+
   // Eliminazioni in attesa: vengono scritte alla scadenza, oppure annullate
   const pendingRef = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; commit: () => Promise<void> }>());
 
   /**
    * Applica subito un'eliminazione allo stato locale e mostra un toast con "Annulla".
    * La scrittura su Firestore parte solo alla scadenza; se fallisce, lo stato viene ripristinato.
+   * `undone` riscrive i dati dopo «Annulla», quando un altro salvataggio può averne già scritta una parte.
    */
   const deleteWithUndo = useCallback(
-    ({ title, apply, restore, write, error }: { title: string; apply: () => void; restore: () => void; write: () => Promise<void>; error: string }) => {
+    ({ title, apply, restore, write, undone, error }: { title: string; apply: () => void; restore: () => void; write: () => Promise<void>; undone?: () => Promise<void>; error: string }) => {
       const key = newId();
       const commit = async () => {
         pendingRef.current.delete(key);
@@ -190,6 +206,7 @@ export function usePortfolio() {
               clearTimeout(pending.timer);
               pendingRef.current.delete(key);
               restore();
+              undone?.().catch(e => fail('Impossibile salvare le modifiche.', e));
             },
           },
           'Annulla',
@@ -220,21 +237,58 @@ export function usePortfolio() {
     if (current) replace(await saveAsset(current));
   };
 
+  /** Come saveCurrent, per più asset in un'unica scrittura atomica; `remove` ne elimina anche uno. */
+  const saveCurrentAll = async (ids: string[], remove?: string) => {
+    mergeSaved(await saveAssets(assetsRef.current.filter(a => ids.includes(a.id)), { remove }));
+  };
+
+  /** Salva in blocco più asset modificati, con un solo messaggio finale. */
+  const persistMany = useCallback(
+    async (list: Asset[], success: string, error: string) => {
+      if (list.length === 0) return true;
+      try {
+        mergeSaved(await saveAssets(list));
+        toast({ title: success });
+        return true;
+      } catch (e) {
+        fail(error, e);
+        return false;
+      }
+    },
+    [fail, toast],
+  );
+
+  /** Salva un'operazione e, se c'è, il movimento sul conto: o entrambi o nessuno dei due. */
+  const persistTrade = useCallback(
+    (assetId: string, tx: Transaction, cash: CashLeg | null, success: string) => {
+      const before = assetsRef.current;
+      return persistMany(changedAssets(before, saveTrade(before, assetId, tx, cash)), success, 'Impossibile salvare le modifiche.');
+    },
+    [persistMany],
+  );
+
   /** Crea un nuovo asset; un titolo già presente riceve invece una nuova operazione. */
   const create = useCallback(
-    async (data: NewAsset) => {
+    async (data: NewAsset, cash: CashLeg | null = null) => {
+      const tx = data.transactions?.[0];
       const existing =
         isMarketAsset(data.type) && data.ticker
           ? assetsRef.current.find(a => a.ticker?.toUpperCase() === data.ticker!.toUpperCase())
           : undefined;
-      if (existing) {
-        return persist(
-          { ...existing, transactions: [...(existing.transactions ?? []), ...(data.transactions ?? [])] },
-          `Operazione aggiunta a ${existing.name}`,
-        );
-      }
+      if (existing && tx) return persistTrade(existing.id, tx, cash, `Operazione aggiunta a ${existing.name}`);
       try {
-        const created = await addAsset(data);
+        let created: Asset;
+        if (cash && tx) {
+          // Titolo e movimento sul conto si scrivono insieme
+          const before = assetsRef.current;
+          const draft: Asset = { ...data, id: newAssetId() };
+          const changed = changedAssets(before, saveTrade([...before, draft], draft.id, tx, cash));
+          const saved = await saveAssets(changed.filter(a => a.id !== draft.id), { create: changed.find(a => a.id === draft.id)! });
+          created = saved.find(a => a.id === draft.id)!;
+          mergeSaved(saved);
+        } else {
+          created = await addAsset(data);
+        }
         setAssets(current => [...current, created]);
         toast({ title: `${created.name} aggiunto al portafoglio` });
         if (data.currency !== 'EUR' && !fx[data.currency]) refreshMarket([...assetsRef.current, created]);
@@ -244,7 +298,7 @@ export function usePortfolio() {
         return false;
       }
     },
-    [persist, fail, toast, fx, refreshMarket],
+    [persistTrade, fail, toast, fx, refreshMarket],
   );
 
   /**
@@ -262,9 +316,11 @@ export function usePortfolio() {
           if (replaceId) {
             const existing = findAsset(replaceId);
             if (!existing) continue;
-            const saved = await saveAsset({ ...existing, ...data, id: existing.id, name: existing.name });
-            replace(saved);
-            list = list.map(a => (a.id === saved.id ? saved : a));
+            // I movimenti delle operazioni sostituite restano sui conti, senza collegamento
+            const next = detachTrades(list, existing.id).map(a => (a.id === existing.id ? { ...a, ...data, id: a.id, name: a.name } : a));
+            const saved = await saveAssets(changedAssets(list, next));
+            mergeSaved(saved);
+            list = list.map(a => saved.find(s => s.id === a.id) ?? a);
           } else {
             const created = await addAsset(data);
             setAssets(current => [...current, created]);
@@ -294,40 +350,36 @@ export function usePortfolio() {
   );
 
   const addTransaction = useCallback(
-    async (assetId: string, tx: Omit<Transaction, 'id'>) => {
-      const asset = findAsset(assetId);
-      if (!asset) return false;
-      return persist(
-        { ...asset, transactions: [...(asset.transactions ?? []), { ...tx, id: newId() }] },
-        tx.type === 'buy' ? 'Acquisto registrato' : 'Vendita registrata',
-      );
+    async (assetId: string, tx: Omit<Transaction, 'id'>, cash: CashLeg | null) => {
+      if (!findAsset(assetId)) return false;
+      return persistTrade(assetId, { ...tx, id: newId() }, cash, tx.type === 'buy' ? 'Acquisto registrato' : 'Vendita registrata');
     },
-    [persist],
+    [persistTrade],
   );
 
   const updateTransaction = useCallback(
-    async (assetId: string, txId: string, tx: Omit<Transaction, 'id'>) => {
-      const asset = findAsset(assetId);
-      if (!asset) return false;
-      return persist(
-        { ...asset, transactions: (asset.transactions ?? []).map(t => (t.id === txId ? { ...tx, id: txId } : t)) },
-        'Operazione aggiornata',
-      );
+    async (assetId: string, txId: string, tx: Omit<Transaction, 'id'>, cash: CashLeg | null) => {
+      if (!findAsset(assetId)) return false;
+      return persistTrade(assetId, { ...tx, id: txId }, cash, 'Operazione aggiornata');
     },
-    [persist],
+    [persistTrade],
   );
 
   const deleteTransaction = useCallback(
     async (assetId: string, txId: string) => {
       const tx = findAsset(assetId)?.transactions?.find(t => t.id === txId);
       if (!tx) return false;
-      const patch = (fn: (list: Transaction[]) => Transaction[]) =>
-        setAssets(current => current.map(a => (a.id === assetId ? { ...a, transactions: fn(a.transactions ?? []) } : a)));
+      const linked = linkedMovements(assetsRef.current, assetId, txId);
+      const ids = [assetId, ...linked.map(l => l.accountId)];
       deleteWithUndo({
-        title: 'Operazione eliminata',
-        apply: () => patch(list => list.filter(t => t.id !== txId)),
-        restore: () => patch(list => [...list, tx]),
-        write: () => saveCurrent(assetId),
+        title: linked.length ? 'Operazione eliminata, saldo del conto ripristinato' : 'Operazione eliminata',
+        apply: () => updateLocal(list => removeTrade(list, assetId, txId)),
+        restore: () => updateLocal(list => restoreMovements(
+          list.map(a => (a.id === assetId ? { ...a, transactions: [...(a.transactions ?? []), tx] } : a)),
+          linked,
+        )),
+        write: () => saveCurrentAll(ids),
+        undone: linked.length ? () => saveCurrentAll(ids) : undefined,
         error: "Impossibile eliminare l'operazione.",
       });
       return true;
@@ -352,7 +404,7 @@ export function usePortfolio() {
   const updateCashMovement = useCallback(
     async (assetId: string, movementId: string, movement: Omit<CashMovement, 'id' | 'createdAt'>) => {
       const asset = findAsset(assetId);
-      if (!asset) return false;
+      if (!asset || asset.cashMovements?.find(m => m.id === movementId)?.trade) return false;
       return persist(
         { ...asset, cashMovements: (asset.cashMovements ?? []).map(m => (m.id === movementId ? { ...m, ...movement } : m)) },
         'Movimento aggiornato',
@@ -364,7 +416,8 @@ export function usePortfolio() {
   const deleteCashMovement = useCallback(
     async (assetId: string, movementId: string) => {
       const movement = findAsset(assetId)?.cashMovements?.find(m => m.id === movementId);
-      if (!movement) return false;
+      // I movimenti creati da un'operazione si eliminano solo insieme a essa
+      if (!movement || movement.trade) return false;
       const patch = (fn: (list: CashMovement[]) => CashMovement[]) =>
         setAssets(current => current.map(a => (a.id === assetId ? { ...a, cashMovements: fn(a.cashMovements ?? []) } : a)));
       deleteWithUndo({
@@ -449,37 +502,11 @@ export function usePortfolio() {
     [deleteWithUndo],
   );
 
-  /** Salva in blocco più asset modificati, con un solo messaggio finale. */
-  const persistMany = useCallback(
-    async (list: Asset[], success: string, error: string) => {
-      if (list.length === 0) return true;
-      try {
-        const saved = await saveAssets(list);
-        const byId = new Map(saved.map(a => [a.id, a]));
-        setAssets(current => current.map(a => byId.get(a.id) ?? a));
-        toast({ title: success });
-        return true;
-      } catch (e) {
-        fail(error, e);
-        return false;
-      }
-    },
-    [fail, toast],
-  );
-
   /** Cambia la data di più operazioni, anche di titoli diversi. */
   const updateTransactionDates = useCallback(
     async (changes: { assetId: string; txId: string; date: string }[]) => {
-      const byAsset = new Map<string, Map<string, string>>();
-      for (const { assetId, txId, date } of changes) {
-        if (!byAsset.has(assetId)) byAsset.set(assetId, new Map());
-        byAsset.get(assetId)!.set(txId, date);
-      }
-      const list = [...byAsset].flatMap(([assetId, dates]) => {
-        const asset = findAsset(assetId);
-        if (!asset) return [];
-        return [{ ...asset, transactions: (asset.transactions ?? []).map(t => (dates.has(t.id) ? { ...t, date: dates.get(t.id)! } : t)) }];
-      });
+      const before = assetsRef.current;
+      const list = changedAssets(before, moveTradeDates(before, changes));
       const n = changes.length;
       return persistMany(list, n === 1 ? 'Data aggiornata' : `Date aggiornate (${n} operazioni)`, 'Impossibile aggiornare le date.');
     },
@@ -513,11 +540,14 @@ export function usePortfolio() {
     async (assetId: string) => {
       const asset = findAsset(assetId);
       if (!asset) return false;
+      const linked = linkedMovements(assetsRef.current, assetId);
+      const accounts = [...new Set(linked.map(l => l.accountId))];
       deleteWithUndo({
         title: `${asset.name} eliminato`,
-        apply: () => setAssets(current => current.filter(a => a.id !== assetId)),
-        restore: () => setAssets(current => (current.some(a => a.id === assetId) ? current : [...current, asset])),
-        write: () => deleteAsset(assetId),
+        apply: () => updateLocal(list => removeSecurity(list, assetId)),
+        restore: () => updateLocal(list => restoreMovements(list.some(a => a.id === assetId) ? list : [...list, asset], linked)),
+        write: () => saveCurrentAll(accounts, assetId),
+        undone: linked.length ? () => saveCurrentAll(accounts) : undefined,
         error: "Impossibile eliminare l'asset.",
       });
       return true;

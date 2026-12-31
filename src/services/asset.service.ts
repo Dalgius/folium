@@ -8,7 +8,6 @@ import {
   getDocs,
   addDoc,
   updateDoc,
-  deleteDoc,
   doc,
   deleteField,
   writeBatch,
@@ -26,11 +25,6 @@ const toIso = (value: unknown): string | undefined => {
   if (typeof value === 'string') return value;
   return undefined;
 };
-
-export const newId = () =>
-  typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 /**
  * Converte un documento Firestore in Asset.
@@ -171,21 +165,31 @@ function toUpdate(data: DocumentData): DocumentData {
   return Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v === undefined ? deleteField() : v]));
 }
 
-/** Salva più asset con una sola scrittura atomica (correzioni e aggiornamenti in blocco). */
-export async function saveAssets(assets: Asset[]): Promise<Asset[]> {
-  if (assets.length === 0) return [];
+/** Id di un nuovo documento, per collegarlo ad altri prima di salvarlo. */
+export const newAssetId = () => doc(collection(db, COLLECTION)).id;
+
+/**
+ * Salva più asset con una sola scrittura atomica: o vanno a buon fine tutte le modifiche o nessuna.
+ * `create` aggiunge anche un nuovo asset (con id da newAssetId), `remove` ne elimina uno.
+ */
+export async function saveAssets(assets: Asset[], { create, remove }: { create?: Asset; remove?: string } = {}): Promise<Asset[]> {
+  if (assets.length === 0 && !create && !remove) return [];
   const batch = writeBatch(db);
   const saved = assets.map(asset => {
     const data = withDerivedFields(asset);
     batch.update(doc(db, COLLECTION, asset.id), toUpdate(data));
     return { ...asset, ...pickDerived(data) };
   });
+  if (create) {
+    const user = auth.currentUser;
+    if (!user) throw new Error('Devi essere loggato per aggiungere un asset.');
+    const data = stripUndefined(withDerivedFields(create));
+    batch.set(doc(db, COLLECTION, create.id), { ...data, userId: user.uid });
+    saved.push({ ...create, userId: user.uid, ...pickDerived(data) });
+  }
+  if (remove) batch.delete(doc(db, COLLECTION, remove));
   await batch.commit();
   return saved;
-}
-
-export async function deleteAsset(id: string): Promise<void> {
-  await deleteDoc(doc(db, COLLECTION, id));
 }
 
 /** Aggiorna in blocco i prezzi di mercato con una sola scrittura. */

@@ -168,6 +168,8 @@ export interface LedgerEntry {
   balance: number | null;
   description?: string;
   movementId?: string;
+  /** Operazione su un titolo da cui dipende il movimento */
+  trade?: CashMovement['trade'];
   /** Movimento datato prima del saldo iniziale: non conteggiato */
   excluded?: boolean;
 }
@@ -197,11 +199,11 @@ export function accountLedger(asset: Asset): LedgerEntry[] {
     } else if (e.movement) {
       const m = e.movement;
       if (balance === null) {
-        entries.push({ key: `m:${m.id}`, kind: m.kind === 'adjustment' ? 'adjustment' : 'movement', date: e.day, amount: m.amount, balance: null, description: m.description, movementId: m.id, excluded: true });
+        entries.push({ key: `m:${m.id}`, kind: m.kind === 'adjustment' ? 'adjustment' : 'movement', date: e.day, amount: m.amount, balance: null, description: m.description, movementId: m.id, trade: m.trade, excluded: true });
         continue;
       }
       balance += m.amount;
-      entries.push({ key: `m:${m.id}`, kind: m.kind === 'adjustment' ? 'adjustment' : 'movement', date: e.day, amount: m.amount, balance, description: m.description, movementId: m.id });
+      entries.push({ key: `m:${m.id}`, kind: m.kind === 'adjustment' ? 'adjustment' : 'movement', date: e.day, amount: m.amount, balance, description: m.description, movementId: m.id, trade: m.trade });
     }
   }
   return entries;

@@ -8,17 +8,19 @@ import { Info, Loader2, Search, X } from 'lucide-react';
 import type { Asset, NewAsset } from '@/types';
 import { assetTypeFromQuoteType, typeMeta } from '@/lib/asset-types';
 import { notInFuture, optionalNumber, optionalNumberValue, parseDecimal, requiredDate, requiredNumber, toInput, todayInput } from '@/lib/forms';
+import type { FxRates } from '@/lib/portfolio';
+import { lastAccountId, type CashLeg } from '@/lib/trades';
 import { getQuote, searchWithMilan, type Quote, type SearchResult } from '@/lib/market';
-import { newId } from '@/services/asset.service';
 import { Form } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { TextField } from '@/components/forms/fields';
+import { CashLegField, useCashLeg } from '@/components/forms/cash-leg-field';
 import { AssetBadge } from '@/components/asset-icons';
 import { Money } from '@/components/money';
-import { cn } from '@/lib/utils';
+import { cn, newId } from '@/lib/utils';
 
 const schema = z.object({
   date: requiredDate().refine(notInFuture, 'La data non può essere futura'),
@@ -35,7 +37,7 @@ interface Selected {
   quote: Quote | null;
 }
 
-export function SecurityForm({ assets, onSubmit, onBack }: { assets: Asset[]; onSubmit: (data: NewAsset) => Promise<boolean>; onBack?: () => void }) {
+export function SecurityForm({ assets, fx, onSubmit, onBack }: { assets: Asset[]; fx: FxRates; onSubmit: (data: NewAsset, cash: CashLeg | null) => Promise<boolean>; onBack?: () => void }) {
   const [term, setTerm] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -81,17 +83,19 @@ export function SecurityForm({ assets, onSubmit, onBack }: { assets: Asset[]; on
     if (quote) form.setValue('price', toInput(quote.price, 4));
     const existing = assets.find(a => a.ticker?.toUpperCase() === result.ticker.toUpperCase());
     if (existing?.institution) form.setValue('institution', existing.institution);
+    cashLeg.reset(existing ? lastAccountId(assets, existing) : null);
   }
 
   const existing = selected ? assets.find(a => a.ticker?.toUpperCase() === selected.result.ticker.toUpperCase()) : undefined;
   const currency = existing?.currency ?? selected?.quote?.currency ?? 'EUR';
   const type = selected ? assetTypeFromQuoteType(selected.result.type) : 'Azione';
 
-  const [quantity, price, fees] = form.watch(['quantity', 'price', 'fees']);
+  const [date, quantity, price, fees] = form.watch(['date', 'quantity', 'price', 'fees']);
   const total = (parseDecimal(quantity) || 0) * (parseDecimal(price) || 0) + (parseDecimal(fees) || 0);
+  const cashLeg = useCashLeg({ assets, fx, currency, assetId: existing?.id, tx: { type: 'buy', date: date || todayInput() }, total });
 
   async function submit(v: Values) {
-    if (!selected) return;
+    if (!selected || !cashLeg.valid) return;
     const quote = selected.quote;
     const data: NewAsset = {
       name: existing?.name ?? quote?.name ?? selected.result.name,
@@ -114,7 +118,7 @@ export function SecurityForm({ assets, onSubmit, onBack }: { assets: Asset[]; on
       initialValue: 0,
       currentValue: 0,
     };
-    await onSubmit(data);
+    await onSubmit(data, cashLeg.leg);
   }
 
   return (
@@ -205,6 +209,7 @@ export function SecurityForm({ assets, onSubmit, onBack }: { assets: Asset[]; on
               <TextField control={form.control} name="fees" label="Commissioni" inputMode="decimal" suffix={currency} placeholder="0" />
             </div>
             <TextField control={form.control} name="institution" label="Broker (facoltativo)" placeholder="Es. Directa, Fineco, Scalable" />
+            <CashLegField state={cashLeg} showErrors={form.formState.isSubmitted} />
 
             <div className={cn('flex items-center justify-between rounded-lg bg-muted/60 px-3 py-2 text-sm', total <= 0 && 'opacity-60')}>
               <span className="text-muted-foreground">Totale investito</span>
