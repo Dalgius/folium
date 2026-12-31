@@ -1,5 +1,5 @@
 import { isValidSymbol, parseChartQuote, type Quote } from '@/lib/yahoo-chart';
-import { fetchChart, mapLimit, parseSymbols } from '@/lib/yahoo-edge';
+import { fetchChart, mapLimit, parseSymbols, requestDeadline } from '@/lib/yahoo-edge';
 
 export const runtime = 'edge';
 
@@ -10,10 +10,11 @@ export async function GET(request: Request) {
   const symbols = parseSymbols(new URL(request.url).searchParams.get('symbols'), MAX_SYMBOLS).filter(isValidSymbol);
   const quotes: Record<string, Quote> = {};
   const errors: Record<string, string> = {};
+  const deadline = requestDeadline();
 
   await mapLimit(symbols, 4, async symbol => {
     try {
-      const quote = parseChartQuote(await fetchChart(symbol, { range: '5d', interval: '1d' }), symbol);
+      const quote = parseChartQuote(await fetchChart(symbol, { range: '5d', interval: '1d' }, deadline), symbol);
       if (quote) quotes[symbol] = quote;
       else errors[symbol] = 'Nessun prezzo nella risposta';
     } catch (error) {

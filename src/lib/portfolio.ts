@@ -96,6 +96,31 @@ export function invalidSellIds(transactions: Transaction[] = []): string[] {
   return invalid;
 }
 
+export interface Oversold {
+  /** Vendita che supera le quote possedute */
+  id: string;
+  /** yyyy-MM-dd */
+  date: string;
+  /** Quote possedute in quel momento */
+  available: number;
+}
+
+/**
+ * La vendita che resterebbe scoperta registrando o modificando `tx`, se c'è. Conta la data,
+ * non solo il totale. Le vendite di altre operazioni già scoperte prima non bloccano la modifica.
+ */
+export function oversoldBy(transactions: Transaction[], tx: Transaction): Oversold | null {
+  const already = new Set(invalidSellIds(transactions));
+  const next = transactions.some(t => t.id === tx.id) ? transactions.map(t => (t.id === tx.id ? tx : t)) : [...transactions, tx];
+  let quantity = 0;
+  for (const t of sortTransactions(next)) {
+    if (t.type === 'buy') quantity += t.quantity;
+    else if (t.quantity <= quantity + 1e-9) quantity -= t.quantity;
+    else if (t.id === tx.id || !already.has(t.id)) return { id: t.id, date: dayKey(t.date) ?? t.date, available: quantity };
+  }
+  return null;
+}
+
 /** Ultimo prezzo unitario noto per un titolo. */
 export function lastPrice(asset: Asset): number | undefined {
   if (asset.lastPrice && asset.lastPrice > 0) return asset.lastPrice;
@@ -544,10 +569,12 @@ export function isStale(asset: Asset, now: Date = new Date()): boolean {
 /**
  * Etichetta della variazione giornaliera: "oggi" se almeno un prezzo è della
  * giornata, altrimenti "ultima seduta" (sera, fine settimana, festivi).
+ * Le crypto si scambiano sempre: contano solo se non ci sono altri titoli.
  */
-export function dayChangeLabel(marketTimes: (string | undefined)[], now: Date = new Date()): 'oggi' | 'ultima seduta' {
+export function dayChangeLabel(assets: Pick<Asset, 'type' | 'marketTime'>[], now: Date = new Date()): 'oggi' | 'ultima seduta' {
   const today = format(now, 'yyyy-MM-dd');
-  return marketTimes.some(t => dayKey(t) === today) ? 'oggi' : 'ultima seduta';
+  const listed = assets.filter(a => a.type !== 'Crypto');
+  return (listed.length ? listed : assets).some(a => dayKey(a.marketTime) === today) ? 'oggi' : 'ultima seduta';
 }
 
 // ---------------------------------------------------------------------------
@@ -611,8 +638,11 @@ export function buildHistory({ assets, prices, fxHistory, fxNow, start, end = to
   for (const currency of new Set(assets.map(a => a.currency))) {
     if (currency !== BASE_CURRENCY) fxLookups.set(currency, carryForward(fxHistory[currency]));
   }
+  const today = todayKey();
   const fxAt = (currency: string, day: string): number | null => {
     if (currency === BASE_CURRENCY) return 1;
+    // Oggi vale il cambio attuale, come nelle card: lo storico può fermarsi a ieri
+    if (day === today && fxNow?.[currency]) return fxNow[currency];
     return fxLookups.get(currency)?.(day) ?? fxNow?.[currency] ?? null;
   };
 

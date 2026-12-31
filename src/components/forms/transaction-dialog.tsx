@@ -1,13 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { format, parseISO } from 'date-fns';
+import { it } from 'date-fns/locale';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import type { Asset, Transaction, TransactionType } from '@/types';
-import { computePosition, dayKey, lastPrice, type FxRates } from '@/lib/portfolio';
+import { computePosition, dayKey, lastPrice, oversoldBy, type FxRates } from '@/lib/portfolio';
 import { lastAccountId, linkedCash, type CashLeg } from '@/lib/trades';
-import { notInFuture, optionalNumber, optionalNumberValue, parseDecimal, requiredDate, requiredNumber, toInput, todayInput } from '@/lib/forms';
+import { notInFuture, optionalNumber, optionalNumberValue, parseDecimal, requiredDate, requiredNumber, thousandsHint, toInput, todayInput } from '@/lib/forms';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Form } from '@/components/ui/form';
 import { Button } from '@/components/ui/button';
@@ -44,14 +46,21 @@ interface TransactionDialogProps {
 export function TransactionDialog({ asset, assets, fx, transaction, open, onOpenChange, onSubmit }: TransactionDialogProps) {
   const [type, setType] = useState<TransactionType>('buy');
   const isEdit = !!transaction;
-  // In modifica la quantità disponibile non conta l'operazione stessa
-  const others = (asset?.transactions ?? []).filter(t => t.id !== transaction?.id);
-  const held = asset ? computePosition(others).quantity : 0;
-
   const schema = baseSchema.superRefine((v, ctx) => {
-    if (type === 'sell' && parseDecimal(v.quantity) > held + 1e-9) {
-      ctx.addIssue({ code: 'custom', path: ['quantity'], message: `Puoi vendere al massimo ${formatNumber(held)}` });
-    }
+    const quantity = parseDecimal(v.quantity);
+    const id = transaction?.id ?? 'new';
+    const oversold = oversoldBy(asset?.transactions ?? [], { id, type, date: v.date, quantity, price: parseDecimal(v.price) });
+    if (!oversold) return;
+    const day = format(parseISO(oversold.date), 'd MMM yyyy', { locale: it });
+    // L'errore va sul campo che l'ha causato: se la quantità non è cambiata, è la data
+    const field = transaction?.type === type && transaction.quantity === quantity ? 'date' : 'quantity';
+    ctx.addIssue({
+      code: 'custom',
+      path: [field],
+      message: oversold.id === id
+        ? `Quantità disponibile al ${day}: ${formatNumber(oversold.available)}`
+        : `La vendita del ${day} resterebbe scoperta: disponibili ${formatNumber(oversold.available)}`,
+    });
   });
 
   const form = useForm<Values>({ resolver: zodResolver(schema) });
@@ -121,12 +130,12 @@ export function TransactionDialog({ asset, assets, fx, transaction, open, onOpen
               className="w-full [&>button]:flex-1"
             />
             <div className="grid grid-cols-2 gap-3">
-              <TextField control={form.control} name="quantity" label="Quantità" inputMode="decimal" autoFocus={!isEdit} />
-              <TextField control={form.control} name="price" label="Prezzo unitario" inputMode="decimal" suffix={asset.currency} />
+              <TextField control={form.control} name="quantity" label="Quantità" inputMode="decimal" description={thousandsHint(quantity)} autoFocus={!isEdit} />
+              <TextField control={form.control} name="price" label="Prezzo unitario" inputMode="decimal" description={thousandsHint(price)} suffix={asset.currency} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <TextField control={form.control} name="date" label="Data" type="date" max={todayInput()} />
-              <TextField control={form.control} name="fees" label="Commissioni" inputMode="decimal" suffix={asset.currency} placeholder="0" />
+              <TextField control={form.control} name="fees" label="Commissioni" inputMode="decimal" description={thousandsHint(fees)} suffix={asset.currency} placeholder="0" />
             </div>
             <CashLegField state={cashLeg} showErrors={form.formState.isSubmitted} />
             <div className="flex items-center justify-between rounded-lg bg-muted/60 px-3 py-2 text-sm">

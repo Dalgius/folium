@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { Info, Loader2, Search, X } from 'lucide-react';
 import type { Asset, NewAsset } from '@/types';
 import { assetTypeFromQuoteType, typeMeta } from '@/lib/asset-types';
-import { notInFuture, optionalNumber, optionalNumberValue, parseDecimal, requiredDate, requiredNumber, toInput, todayInput } from '@/lib/forms';
+import { notInFuture, optionalNumber, optionalNumberValue, parseDecimal, requiredDate, requiredNumber, thousandsHint, toInput, todayInput } from '@/lib/forms';
 import type { FxRates } from '@/lib/portfolio';
 import { lastAccountId, type CashLeg } from '@/lib/trades';
 import { getQuote, searchWithMilan, type Quote, type SearchResult } from '@/lib/market';
@@ -201,12 +201,12 @@ export function SecurityForm({ assets, fx, onSubmit, onBack }: { assets: Asset[]
             )}
 
             <div className="grid grid-cols-2 gap-3">
-              <TextField control={form.control} name="quantity" label="Quantità" inputMode="decimal" placeholder="10" autoFocus />
-              <TextField control={form.control} name="price" label="Prezzo unitario" inputMode="decimal" suffix={currency} />
+              <TextField control={form.control} name="quantity" label="Quantità" inputMode="decimal" description={thousandsHint(quantity)} placeholder="10" autoFocus />
+              <TextField control={form.control} name="price" label="Prezzo unitario" inputMode="decimal" description={thousandsHint(price)} suffix={currency} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <TextField control={form.control} name="date" label="Data acquisto" type="date" max={todayInput()} />
-              <TextField control={form.control} name="fees" label="Commissioni" inputMode="decimal" suffix={currency} placeholder="0" />
+              <TextField control={form.control} name="fees" label="Commissioni" inputMode="decimal" description={thousandsHint(fees)} suffix={currency} placeholder="0" />
             </div>
             <TextField control={form.control} name="institution" label="Broker (facoltativo)" placeholder="Es. Directa, Fineco, Scalable" />
             <CashLegField state={cashLeg} showErrors={form.formState.isSubmitted} />

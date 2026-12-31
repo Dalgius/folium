@@ -1,6 +1,6 @@
 import type { PricePoint } from '@/lib/portfolio';
 import { isValidSymbol, parseChartHistory } from '@/lib/yahoo-chart';
-import { YahooError, fetchChart, mapLimit, parseSymbols } from '@/lib/yahoo-edge';
+import { YahooError, fetchChart, mapLimit, parseSymbols, requestDeadline } from '@/lib/yahoo-edge';
 
 export const runtime = 'edge';
 
@@ -44,9 +44,10 @@ export async function GET(request: Request) {
   const errors: Record<string, string> = {};
   /** Errori che possono risolversi riprovando: tutti tranne i simboli inesistenti (404) */
   let temporaryError = false;
+  const deadline = requestDeadline();
   await mapLimit(symbols, 4, async symbol => {
     try {
-      history[symbol] = parseChartHistory(await fetchChart(symbol, chartParams), { intraday });
+      history[symbol] = parseChartHistory(await fetchChart(symbol, chartParams, deadline), { intraday });
     } catch (error) {
       history[symbol] = [];
       if (!(error instanceof YahooError && error.status === 404)) temporaryError = true;
