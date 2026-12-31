@@ -6,7 +6,7 @@ import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
 import { AlertTriangle, LineChart } from 'lucide-react';
 import type { Asset } from '@/types';
-import type { FxRates, HistoryPoint } from '@/lib/portfolio';
+import type { FxRates, HistoryPoint, TradeRates } from '@/lib/portfolio';
 import { periodReturn } from '@/lib/portfolio';
 import { PERIODS, isIntradayPeriod, usePortfolioHistory, type Period } from '@/hooks/use-portfolio-history';
 import { usePrivacy } from '@/hooks/use-privacy';
@@ -51,16 +51,17 @@ function savePrefs(prefs: { period: Period; mode: Mode }) {
 interface PerformanceChartProps {
   assets: Asset[];
   fx: FxRates;
+  tradeRates: TradeRates;
   hasInvestments: boolean;
 }
 
-export function PerformanceChart({ assets, fx, hasInvestments }: PerformanceChartProps) {
+export function PerformanceChart({ assets, fx, tradeRates, hasInvestments }: PerformanceChartProps) {
   const [period, setPeriodState] = useState<Period>('1A');
   const [modeState, setModeState] = useState<Mode>('netWorth');
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const { hidden } = usePrivacy();
   const mode: Mode = hasInvestments ? modeState : 'netWorth';
-  const { points, loading, missing } = usePortfolioHistory(assets, fx, period);
+  const { points, loading, missing } = usePortfolioHistory(assets, fx, period, tradeRates);
 
   // Letto dopo il montaggio per non creare differenze con il rendering sul server
   useEffect(() => {

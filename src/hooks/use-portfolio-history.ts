@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { format, parseISO, startOfYear, subDays, subMonths, subYears } from 'date-fns';
 import type { Asset } from '@/types';
 import { isMarketAsset } from '@/lib/asset-types';
-import { buildHistory, buildIntradayHistory, computePosition, dayKey, todayKey, type FxRates, type PricePoint } from '@/lib/portfolio';
+import { buildHistory, buildIntradayHistory, computePosition, dayKey, todayKey, type FxRates, type PricePoint, type TradeRates } from '@/lib/portfolio';
 import {
   getFxHistory,
   getIntradayFxHistory,
@@ -92,7 +92,7 @@ interface MarketData {
   fxHistory: Record<string, PricePoint[]>;
 }
 
-export function usePortfolioHistory(assets: Asset[], fx: FxRates, period: Period) {
+export function usePortfolioHistory(assets: Asset[], fx: FxRates, period: Period, tradeRates?: TradeRates) {
   const start = useMemo(() => periodStart(period, assets), [period, assets]);
   const tickers = useMemo(
     () => Array.from(new Set(assets.filter(a => isMarketAsset(a.type) && a.ticker).map(a => a.ticker!.toUpperCase()))).sort(),
@@ -149,12 +149,12 @@ export function usePortfolioHistory(assets: Asset[], fx: FxRates, period: Period
     if (!data || assets.length === 0) return [];
     if (intraday) {
       // Su 1G il grafico parte dalla chiusura precedente e arriva al valore attuale, come le card
-      return buildIntradayHistory({ assets, prices: data.prices, fxHistory: data.fxHistory, fxNow: fx, anchorToPreviousClose: period === '1G' });
+      return buildIntradayHistory({ assets, prices: data.prices, fxHistory: data.fxHistory, fxNow: fx, tradeRates, anchorToPreviousClose: period === '1G' });
     }
     const today = todayKey();
     const prices = withLivePrices(data.prices, assets, today);
-    return buildHistory({ assets, prices, fxHistory: data.fxHistory, fxNow: fx, start, end: today });
-  }, [data, assets, fx, start, intraday, period]);
+    return buildHistory({ assets, prices, fxHistory: data.fxHistory, fxNow: fx, tradeRates, start, end: today });
+  }, [data, assets, fx, tradeRates, start, intraday, period]);
 
   const missing = useMemo(() => (data && !loading ? missingHistory(assets, data.prices) : []), [assets, data, loading]);
 

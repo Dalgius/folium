@@ -7,8 +7,9 @@ import { z } from 'zod';
 import { Info, Loader2, Search, X } from 'lucide-react';
 import type { Asset, NewAsset } from '@/types';
 import { assetTypeFromQuoteType, typeMeta } from '@/lib/asset-types';
-import { notInFuture, optionalNumber, optionalNumberValue, parseDecimal, requiredDate, requiredNumber, thousandsHint, toInput, todayInput } from '@/lib/forms';
-import type { FxRates } from '@/lib/portfolio';
+import { notInFuture, optionalNumber, optionalNumberValue, optionalRate, parseDecimal, requiredDate, requiredNumber, thousandsHint, toInput, todayInput } from '@/lib/forms';
+import { BASE_CURRENCY, type FxRates } from '@/lib/portfolio';
+import { useRateOn } from '@/hooks/use-trade-rates';
 import { lastAccountId, type CashLeg } from '@/lib/trades';
 import { getQuote, searchWithMilan, type Quote, type SearchResult } from '@/lib/market';
 import { Form } from '@/components/ui/form';
@@ -18,6 +19,7 @@ import { DialogFooter } from '@/components/ui/dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { TextField } from '@/components/forms/fields';
 import { CashLegField, useCashLeg } from '@/components/forms/cash-leg-field';
+import { RateField } from '@/components/forms/rate-field';
 import { AssetBadge } from '@/components/asset-icons';
 import { Money } from '@/components/money';
 import { cn, newId } from '@/lib/utils';
@@ -27,6 +29,7 @@ const schema = z.object({
   quantity: requiredNumber({ positive: true }),
   price: requiredNumber({ positive: true }),
   fees: optionalNumber({ min: 0 }),
+  fxRate: optionalRate(),
   institution: z.string().trim().optional(),
 });
 
@@ -47,7 +50,7 @@ export function SecurityForm({ assets, fx, onSubmit, onBack }: { assets: Asset[]
 
   const form = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { date: todayInput(), quantity: '', price: '', fees: '', institution: '' },
+    defaultValues: { date: todayInput(), quantity: '', price: '', fees: '', fxRate: '', institution: '' },
   });
 
   useEffect(() => {
@@ -90,9 +93,12 @@ export function SecurityForm({ assets, fx, onSubmit, onBack }: { assets: Asset[]
   const currency = existing?.currency ?? selected?.quote?.currency ?? 'EUR';
   const type = selected ? assetTypeFromQuoteType(selected.result.type) : 'Azione';
 
-  const [date, quantity, price, fees] = form.watch(['date', 'quantity', 'price', 'fees']);
+  const [date, quantity, price, fees, fxRate] = form.watch(['date', 'quantity', 'price', 'fees', 'fxRate']);
   const total = (parseDecimal(quantity) || 0) * (parseDecimal(price) || 0) + (parseDecimal(fees) || 0);
-  const cashLeg = useCashLeg({ assets, fx, currency, assetId: existing?.id, tx: { type: 'buy', date: date || todayInput() }, total });
+  const dayRate = useRateOn(currency, date || todayInput(), fx);
+  const cashLeg = useCashLeg({ assets, fx, dayRate, currency, assetId: existing?.id, tx: { type: 'buy', date: date || todayInput() }, total });
+  // Con un conto in euro il cambio è già nell'importo addebitato
+  const showRate = currency !== BASE_CURRENCY && cashLeg.account?.currency !== BASE_CURRENCY;
 
   async function submit(v: Values) {
     if (!selected || !cashLeg.valid) return;
@@ -110,6 +116,7 @@ export function SecurityForm({ assets, fx, onSubmit, onBack }: { assets: Asset[]
         quantity: parseDecimal(v.quantity),
         price: parseDecimal(v.price),
         fees: optionalNumberValue(v.fees),
+        fxRate: showRate ? optionalNumberValue(v.fxRate?.trim()) : undefined,
       }],
       lastPrice: quote?.price,
       dailyChange: quote?.dailyChange,
@@ -210,6 +217,7 @@ export function SecurityForm({ assets, fx, onSubmit, onBack }: { assets: Asset[]
             </div>
             <TextField control={form.control} name="institution" label="Broker (facoltativo)" placeholder="Es. Directa, Fineco, Scalable" />
             <CashLegField state={cashLeg} showErrors={form.formState.isSubmitted} />
+            {showRate && <RateField control={form.control} name="fxRate" value={fxRate} currency={currency} date={date} dayRate={dayRate} />}
 
             <div className={cn('flex items-center justify-between rounded-lg bg-muted/60 px-3 py-2 text-sm', total <= 0 && 'opacity-60')}>
               <span className="text-muted-foreground">Totale investito</span>

@@ -30,6 +30,11 @@ export interface Transaction {
   price: number;
   /** Commissioni nella valuta dell'asset */
   fees?: number;
+  /**
+   * Cambio applicato, se indicato a mano: unità della valuta dell'asset per 1 EUR,
+   * come nelle note del broker (es. 1,085 USD). Se manca si ricava dalla data.
+   */
+  fxRate?: number;
   /** Conto corrente su cui è stata regolata (vedi CashMovement.trade) */
   accountId?: string;
 }

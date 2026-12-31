@@ -12,7 +12,7 @@ export interface DirectaPosition {
   /** Ultimo prezzo, nella valuta del titolo */
   price: number;
   currency: string;
-  /** Valore di carico in EUR (Directa converte i titoli in valuta) */
+  /** Valore di carico in EUR. Per i titoli in valuta Directa usa il cambio dell'estrazione, non quello di acquisto */
   costEur: number;
   /** Valore attuale in EUR */
   valueEur: number;

@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { endOfMonth, format, parseISO, startOfMonth, startOfYear, subDays, subMonths } from 'date-fns';
 import { it } from 'date-fns/locale';
 import type { Asset } from '@/types';
-import { netWorthChange, type FxRates, type NetWorthChange } from '@/lib/portfolio';
+import { netWorthChange, type FxRates, type NetWorthChange, type TradeRates } from '@/lib/portfolio';
 import { usePortfolioHistory } from '@/hooks/use-portfolio-history';
 import { Money } from '@/components/money';
 import { Trend } from '@/components/trend';
@@ -15,11 +15,12 @@ import { HINTS, InfoHint } from '@/components/info-hint';
 interface NetWorthChangeCardProps {
   assets: Asset[];
   fx: FxRates;
+  tradeRates: TradeRates;
 }
 
 /** Come è cambiato il patrimonio questo mese e da inizio anno, e perché. */
-export function NetWorthChangeCard({ assets, fx }: NetWorthChangeCardProps) {
-  const { points, loading } = usePortfolioHistory(assets, fx, 'YTD');
+export function NetWorthChangeCard({ assets, fx, tradeRates }: NetWorthChangeCardProps) {
+  const { points, loading } = usePortfolioHistory(assets, fx, 'YTD', tradeRates);
 
   const periods = useMemo(() => {
     const today = new Date();

@@ -5,8 +5,8 @@ import { format, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
 import { Area, AreaChart, ResponsiveContainer, Tooltip, YAxis } from 'recharts';
 import { ArrowLeftRight, ArrowDownUp, Pencil, RotateCcw, Trash2, Wallet, X } from 'lucide-react';
-import type { Holding } from '@/lib/portfolio';
-import { accountLedger, isStale, sortBalances, sortTransactions } from '@/lib/portfolio';
+import type { Holding, TradeRate, TradeRates } from '@/lib/portfolio';
+import { accountLedger, BASE_CURRENCY, isStale, sortBalances, sortTransactions, tradeKey } from '@/lib/portfolio';
 import { linkedCash, type LinkedCash } from '@/lib/trades';
 import type { Asset } from '@/types';
 import { typeMeta } from '@/lib/asset-types';
@@ -25,6 +25,7 @@ import type { HoldingAction } from '@/components/dashboard/holdings-list';
 interface AssetDetailSheetProps {
   holding: Holding | null;
   assets: Asset[];
+  tradeRates: TradeRates;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAction: (action: HoldingAction, assetId: string) => void;
@@ -39,7 +40,7 @@ interface AssetDetailSheetProps {
 
 const fmtDate = (d: string, pattern = 'd MMM yyyy') => format(parseISO(d), pattern, { locale: it });
 
-function Metric({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+function Metric({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
   return (
     <div className={cn('rounded-lg bg-muted/50 p-3', className)}>
       <p className="text-xs text-muted-foreground">{label}</p>
@@ -51,6 +52,7 @@ function Metric({ label, children, className }: { label: string; children: React
 export function AssetDetailSheet({
   holding,
   assets,
+  tradeRates,
   open,
   onOpenChange,
   onAction,
@@ -64,6 +66,8 @@ export function AssetDetailSheet({
   if (!holding) return null;
   const { asset } = holding;
   const meta = typeMeta(asset.type);
+  // Titolo in valuta: il guadagno è in euro, con la parte dovuta al cambio
+  const foreign = asset.currency !== BASE_CURRENCY && holding.plEur != null;
   const transactions = sortTransactions(asset.transactions ?? []).reverse();
   const balances = sortBalances(asset.balanceHistory).reverse();
 
@@ -92,7 +96,15 @@ export function AssetDetailSheet({
               <p className="text-sm text-muted-foreground">≈ <Money value={holding.valueEur} /></p>
             )}
             {holding.pl !== undefined && (
-              <p className="mt-1 text-sm"><Trend value={holding.pl} pct={holding.plPct} currency={asset.currency} /> <span className="text-muted-foreground">dall&apos;acquisto</span></p>
+              <p className="mt-1 text-sm">
+                {foreign
+                  ? <Trend value={holding.plEur!} pct={holding.plPctEur ?? undefined} />
+                  : <Trend value={holding.pl} pct={holding.plPct} currency={asset.currency} />}
+                {' '}<span className="text-muted-foreground">dall&apos;acquisto{holding.fxApprox && ', approssimato'}</span>
+              </p>
+            )}
+            {foreign && (
+              <p className="text-xs text-muted-foreground">in {asset.currency}: <Trend value={holding.pl} pct={holding.plPct} currency={asset.currency} showIcon={false} /></p>
             )}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -127,10 +139,21 @@ export function AssetDetailSheet({
                 )}
               </Metric>
               <Metric label="Prezzo medio di carico"><Money price value={holding.avgPrice ?? 0} currency={asset.currency} /></Metric>
-              <Metric label="Investito"><Money value={holding.costBasis ?? 0} currency={asset.currency} /></Metric>
+              <Metric label="Investito">
+                <Money value={holding.costBasis ?? 0} currency={asset.currency} />
+                {foreign && <p className="text-xs font-normal text-muted-foreground"><Money value={holding.costBasisEur ?? 0} /> pagati</p>}
+              </Metric>
               <Metric label={dayLabel === 'oggi' ? 'Oggi' : 'Ultima seduta'}>{holding.dayChangePct !== undefined ? <Trend pct={holding.dayChangePct} /> : '—'}</Metric>
-              {Math.abs(holding.realized ?? 0) > 0.005 && (
-                <Metric label="Plus/minus realizzate" className="col-span-2"><Trend value={holding.realized} currency={asset.currency} /></Metric>
+              {foreign && (holding.quantity ?? 0) > 0 && (
+                <>
+                  <Metric label={<>Effetto prezzo <InfoHint text={HINTS.priceEffect} /></>}><Trend value={holding.priceEffectEur ?? 0} /></Metric>
+                  <Metric label={<>Effetto cambio <InfoHint text={HINTS.fxEffect} /></>}><Trend value={holding.fxEffectEur ?? 0} /></Metric>
+                </>
+              )}
+              {(Math.abs(holding.realized ?? 0) > 0.005 || Math.abs(holding.realizedEur ?? 0) > 0.005) && (
+                <Metric label="Plus/minus realizzate" className="col-span-2">
+                  <Trend value={foreign ? holding.realizedEur! : holding.realized} currency={foreign ? BASE_CURRENCY : asset.currency} />
+                </Metric>
               )}
             </div>
           )}
@@ -180,6 +203,7 @@ export function AssetDetailSheet({
                           </Badge>
                           <span>{fmtDate(tx.date)}</span>
                           {tx.fees ? <span>comm. <Money value={tx.fees} currency={asset.currency} /></span> : null}
+                          {asset.currency !== BASE_CURRENCY && <AppliedRate rate={tradeRates.get(tradeKey(asset.id, tx.id))} />}
                           <SettledOn cash={linkedCash(assets, asset.id, tx.id)} buy={tx.type === 'buy'} currency={asset.currency} />
                         </div>
                       </div>
@@ -242,6 +266,17 @@ export function AssetDetailSheet({
 }
 
 const LEDGER_LABEL = { opening: 'Saldo iniziale', snapshot: 'Saldo registrato', adjustment: 'Allineamento', movement: '' } as const;
+
+/** Cambio usato per convertire un'operazione, come nelle note del broker (valuta per 1 €). */
+function AppliedRate({ rate }: { rate: TradeRate | undefined }) {
+  if (!rate) return null;
+  return (
+    <span className={cn(rate.source === 'current' && 'text-cat-4')}>
+      cambio {(1 / rate.rate).toLocaleString('it-IT', { minimumFractionDigits: 4, maximumFractionDigits: 4 })}
+      {rate.source === 'current' && ' (attuale)'}
+    </span>
+  );
+}
 
 /** Conto su cui è stata regolata un'operazione, con l'importo se in un'altra valuta. */
 function SettledOn({ cash, buy, currency }: { cash: LinkedCash | null; buy: boolean; currency: string }) {

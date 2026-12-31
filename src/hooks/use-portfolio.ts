@@ -12,6 +12,7 @@ import { MAX_WRITES, planRestore, type RestorePlan } from '@/lib/backup';
 import { addAsset, getAssets, newAssetId, replaceAssets, saveAsset, saveAssets, savePrices } from '@/services/asset.service';
 import { getExchangeRates, getQuotes } from '@/lib/market';
 import { useAuth } from '@/hooks/use-auth';
+import { useTradeRates } from '@/hooks/use-trade-rates';
 import { useToast } from '@/hooks/use-toast';
 import { ToastAction, type ToastActionElement } from '@/components/ui/toast';
 
@@ -600,14 +601,20 @@ export function usePortfolio() {
     [fail, toast, refreshMarket],
   );
 
-  const holdings = useMemo(() => buildHoldings(assets, fx), [assets, fx]);
-  const summary = useMemo(() => summarize(holdings), [holdings]);
+  const { tradeRates, ready: ratesReady } = useTradeRates(assets, fx, lastRefresh);
+  const holdings = useMemo(() => buildHoldings(assets, fx, tradeRates), [assets, fx, tradeRates]);
+  const summary = useMemo(() => {
+    const result = summarize(holdings);
+    // Finché i cambi storici si stanno scaricando non è ancora un'approssimazione da segnalare
+    return ratesReady ? result : { ...result, approxFx: [] };
+  }, [holdings, ratesReady]);
 
   return {
     assets,
     holdings,
     summary,
     fx,
+    tradeRates,
     loading,
     refreshing,
     lastRefresh,

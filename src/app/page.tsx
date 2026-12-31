@@ -49,7 +49,7 @@ type DialogState =
 
 export default function Dashboard() {
   const portfolio = usePortfolio();
-  const { assets, holdings, summary, fx, loading } = portfolio;
+  const { assets, holdings, summary, fx, tradeRates, loading } = portfolio;
   const [dialog, setDialog] = useState<DialogState>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useTab();
@@ -105,14 +105,14 @@ export default function Dashboard() {
           ) : (
             <>
               <StatCards summary={summary} loading={loading} dayLabel={dayLabel} />
-              {!loading && <NetWorthChangeCard assets={assets} fx={fx} />}
+              {!loading && <NetWorthChangeCard assets={assets} fx={fx} tradeRates={tradeRates} />}
 
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
                 <div className="lg:col-span-2">
                   {loading ? (
                     <div className="h-[420px] animate-pulse rounded-xl border bg-card" />
                   ) : (
-                    <PerformanceChart assets={assets} fx={fx} hasInvestments={hasInvestments} />
+                    <PerformanceChart assets={assets} fx={fx} tradeRates={tradeRates} hasInvestments={hasInvestments} />
                   )}
                 </div>
                 <AllocationCard holdings={holdings} loading={loading} />
@@ -175,6 +175,7 @@ export default function Dashboard() {
       <AssetDetailSheet
         holding={selected}
         assets={assets}
+        tradeRates={tradeRates}
         open={!!selected}
         onOpenChange={open => !open && setSelectedId(null)}
         onAction={handleAction}

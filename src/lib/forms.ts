@@ -58,6 +58,10 @@ export const optionalNumber = (opts: { min?: number; max?: number } = {}) =>
     .refine(v => !v || opts.min === undefined || parseDecimal(v) >= opts.min, `Deve essere almeno ${opts.min}`)
     .refine(v => !v || opts.max === undefined || parseDecimal(v) <= opts.max, `Deve essere al massimo ${opts.max}`);
 
+/** Cambio facoltativo: se scritto deve essere maggiore di zero. */
+export const optionalRate = () =>
+  z.string().optional().refine(v => !v?.trim() || parseDecimal(v) > 0, 'Inserisci un cambio valido');
+
 export const optionalNumberValue = (v: string | undefined) => (v ? parseDecimal(v) : undefined);
 
 export const requiredDate = (label = 'una data') =>

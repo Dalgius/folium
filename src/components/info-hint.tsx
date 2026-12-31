@@ -51,8 +51,10 @@ export function InfoHint({ text, label = 'Cosa significa?', className }: { text:
 }
 
 export const HINTS = {
-  unrealized: 'Guadagno o perdita sui titoli che possiedi ancora: valore attuale meno quanto hai pagato (prezzo medio di carico, commissioni incluse). Diventa reale solo vendendo.',
+  unrealized: 'Guadagno o perdita sui titoli che possiedi ancora: valore attuale meno quanto hai pagato (prezzo medio di carico, commissioni incluse). Per i titoli in valuta il costo è al cambio del giorno di acquisto. Diventa reale solo vendendo.',
   realized: 'Guadagno o perdita già incassati con le vendite, calcolati sul prezzo medio di carico.',
+  priceEffect: 'Guadagno dovuto al prezzo del titolo, convertito al cambio attuale.',
+  fxEffect: 'Guadagno o perdita dovuti solo al cambio: quanto vale oggi in euro il capitale investito rispetto a quanto lo hai pagato.',
   periodReturn: 'Quanto è cresciuto il valore nel periodo senza contare i soldi che hai aggiunto o tolto con acquisti e vendite.',
   invested: 'Soldi versati negli investimenti (acquisti meno incassi delle vendite) fino a quella data.',
   accrued: 'Stima degli interessi netti maturati finora sui conti deposito, già al netto della ritenuta. Non include il bollo dello 0,20%.',

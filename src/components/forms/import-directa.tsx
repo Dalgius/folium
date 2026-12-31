@@ -389,7 +389,7 @@ export function ImportDirecta({ assets, onImport, onBack }: ImportDirectaProps) 
           <label htmlFor="import-date" className="text-sm font-medium">Data per tutti</label>
           <Input id="import-date" type="date" value={date} max={todayInput()} onChange={e => changeAllDates(e.target.value)} className="w-44" />
           <p className="max-w-xs text-xs text-muted-foreground">
-            Vale per le righe di cui non hai scelto la data. Nel grafico storico ogni titolo compare dalla sua data di acquisto.
+            Vale per le righe di cui non hai scelto la data. Nel grafico storico ogni titolo compare dalla sua data di acquisto{selected.some(r => r.position.currency !== 'EUR') && '; per i titoli in valuta la data decide anche il cambio'}.
           </p>
         </div>
         <div className="text-sm sm:text-right">

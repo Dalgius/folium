@@ -55,7 +55,7 @@ export function StatCards({ summary, loading, dayLabel = 'oggi' }: StatCardsProp
     );
   }
 
-  const { netWorth, liquidity, investments, other, investedCost, unrealizedPL, unrealizedPLPct, realizedPL, dayChange, dayChangePct, hasDayChange, accruedInterestNet, lockedLiquidity, lastUnlock, lockedInterestNet, missingFx } = summary;
+  const { netWorth, liquidity, investments, other, investedCost, unrealizedPL, unrealizedPLPct, realizedPL, dayChange, dayChangePct, hasDayChange, accruedInterestNet, lockedLiquidity, lastUnlock, lockedInterestNet, missingFx, approxFx } = summary;
   const share = (v: number) => (netWorth > 0 ? formatPercent(v / netWorth, { signed: false, digits: 0 }) : '—');
   const previousNetWorth = netWorth - dayChange;
 
@@ -208,6 +208,12 @@ export function StatCards({ summary, loading, dayLabel = 'oggi' }: StatCardsProp
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <AlertTriangle className="h-4 w-4 text-cat-4" />
           Tasso di cambio non disponibile per {missingFx.join(', ')}: questi asset sono esclusi dai totali.
+        </p>
+      )}
+      {approxFx.length > 0 && (
+        <p className="flex items-start gap-2 text-sm text-muted-foreground">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-cat-4" />
+          Plusvalenze approssimate per {approxFx.join(', ')}: manca il cambio di un&apos;operazione, si usa quello attuale.
         </p>
       )}
     </div>

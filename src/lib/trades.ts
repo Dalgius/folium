@@ -24,6 +24,10 @@ export interface LinkedCash {
   movement: CashMovement;
 }
 
+/** Totale con le commissioni: speso per un acquisto, incassato da una vendita. */
+export const tradeTotal = ({ type, quantity, price, fees = 0 }: Pick<Transaction, 'type' | 'quantity' | 'price' | 'fees'>) =>
+  type === 'buy' ? quantity * price + fees : quantity * price - fees;
+
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const signed = (type: Transaction['type'], amount: number) => round2(type === 'buy' ? -amount : amount);
 
