@@ -179,31 +179,30 @@ export function HoldingsList({ holdings, loading, onAction, onBulkAction, dayLab
           </div>
           {groups.map(({ group, items, total }) => (
             <div key={group} role="rowgroup">
-              <div className="flex items-center justify-between gap-3 border-b bg-muted/20 px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground sm:px-5">
+              {/* Smartphone: totale sotto il nome del gruppo, così non esce dalla card */}
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-b bg-muted/20 px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground sm:flex sm:px-5">
                 <button
                   type="button"
                   onClick={() => toggleGroup(group)}
                   aria-expanded={!collapsed.includes(group) || !!search}
                   aria-controls={`group-${group}`}
-                  className="-ml-1 flex h-8 items-center gap-1.5 rounded-md px-1 uppercase tracking-wide hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="-ml-1 flex h-8 items-center gap-1.5 justify-self-start whitespace-nowrap rounded-md px-1 uppercase tracking-wide sm:mr-auto hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <ChevronDown className={cn('h-4 w-4 transition-transform', collapsed.includes(group) && !search && '-rotate-90')} aria-hidden />
                   {GROUP_LABEL[group]}
                   <span className="font-normal normal-case tracking-normal">({items.length})</span>
                 </button>
-                <div className="flex items-center gap-3">
-                  {onBulkAction && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 px-2 text-xs normal-case tracking-normal text-primary hover:text-primary"
-                      onClick={() => onBulkAction(group === 'investments' ? 'dates' : 'balances')}
-                    >
-                      {group === 'investments' ? <><CalendarDays /> Correggi date</> : <><PencilLine /> {group === 'other' ? 'Aggiorna valori' : 'Aggiorna saldi'}</>}
-                    </Button>
-                  )}
-                  <Money value={total} className="normal-case tracking-normal" />
-                </div>
+                {onBulkAction && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="row-span-2 h-8 px-2 text-xs normal-case tracking-normal text-primary hover:text-primary"
+                    onClick={() => onBulkAction(group === 'investments' ? 'dates' : 'balances')}
+                  >
+                    {group === 'investments' ? <><CalendarDays /> Correggi date</> : <><PencilLine /> {group === 'other' ? 'Aggiorna valori' : 'Aggiorna saldi'}</>}
+                  </Button>
+                )}
+                <Money value={total} className="col-start-1 pb-1 pl-[22px] normal-case tracking-normal sm:p-0" />
               </div>
               {/* Durante una ricerca i gruppi chiusi si riaprono, per non nascondere i risultati */}
               <ul id={`group-${group}`} className="divide-y" hidden={collapsed.includes(group) && !search}>
@@ -231,10 +230,10 @@ function HoldingRow({ holding: h, onAction }: { holding: Holding; onAction: Hold
   if (meta.isMarket && h.quantity !== undefined) {
     detail = (
       <span className="tabular">
-        {formatNumber(h.quantity)} × {h.price !== undefined ? <Money value={h.price} currency={asset.currency} /> : '—'}
+        {formatNumber(h.quantity)} × {h.price !== undefined ? <Money price value={h.price} currency={asset.currency} /> : '—'}
       </span>
     );
-    detailSub = <span>PMC <Money value={h.avgPrice ?? 0} currency={asset.currency} /></span>;
+    detailSub = <span>PMC <Money price value={h.avgPrice ?? 0} currency={asset.currency} /></span>;
     performance = <Trend value={h.pl} showIcon={false} currency={asset.currency} />;
     performanceSub = <Trend pct={h.plPct} showIcon={false} />;
   } else if (h.deposit) {

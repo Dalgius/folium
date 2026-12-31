@@ -1,6 +1,6 @@
 import type { Asset, AssetType } from '@/types';
 import { isMarketAsset } from '@/lib/asset-types';
-import { dayKey, sortBalances } from '@/lib/portfolio';
+import { BASE_CURRENCY, dayKey, fxRate, sortBalances, type FxRates } from '@/lib/portfolio';
 
 export type MovementKind = 'buy' | 'sell' | 'balance' | 'opening' | 'income' | 'expense' | 'adjustment';
 
@@ -72,6 +72,35 @@ export function buildMovements(assets: Asset[]): Movement[] {
     }
   }
   return list.sort((a, b) => b.date.localeCompare(a.date) || a.assetName.localeCompare(b.assetName, 'it'));
+}
+
+export interface MonthlyCashFlow {
+  /** Totali in EUR, ai cambi correnti */
+  income: number;
+  expense: number;
+  /** Almeno un importo è stato convertito da un'altra valuta */
+  converted: boolean;
+  /** Valute senza cambio, escluse dai totali */
+  missingFx: string[];
+}
+
+/** Entrate e uscite per mese (yyyy-MM). Saldi, allineamenti e operazioni su titoli non contano. */
+export function monthlyCashFlow(movements: Movement[], fx: FxRates): Map<string, MonthlyCashFlow> {
+  const months = new Map<string, MonthlyCashFlow>();
+  for (const m of movements) {
+    if (m.kind !== 'income' && m.kind !== 'expense') continue;
+    const key = m.date.slice(0, 7);
+    const month = months.get(key) ?? { income: 0, expense: 0, converted: false, missingFx: [] };
+    months.set(key, month);
+    const rate = fxRate(fx, m.currency);
+    if (rate === null) {
+      if (!month.missingFx.includes(m.currency)) month.missingFx.push(m.currency);
+      continue;
+    }
+    if (m.currency !== BASE_CURRENCY) month.converted = true;
+    month[m.kind] += m.amount * rate;
+  }
+  return months;
 }
 
 export const MOVEMENT_LABEL: Record<MovementKind, string> = {

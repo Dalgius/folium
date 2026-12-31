@@ -6,6 +6,8 @@ export function parseDecimal(value: string | number | undefined | null): number 
   if (typeof value === 'number') return value;
   if (!value) return NaN;
   let s = value.trim().replace(/\s|€|\$/g, '');
+  // Due o più punti ("1.250.000") possono essere solo separatori delle migliaia
+  if (/^-?\d{1,3}(\.\d{3}){2,}$/.test(s)) s = s.replace(/\./g, '');
   if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
   return s === '' ? NaN : Number(s);
 }

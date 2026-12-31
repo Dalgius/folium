@@ -5,7 +5,8 @@ import { format, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
 import { ArrowLeftRight, Search, SearchX } from 'lucide-react';
 import type { Asset } from '@/types';
-import { buildMovements, isCashFlow, isTrade, MOVEMENT_LABEL, type Movement } from '@/lib/movements';
+import type { FxRates } from '@/lib/portfolio';
+import { buildMovements, isCashFlow, isTrade, monthlyCashFlow, MOVEMENT_LABEL, type Movement, type MonthlyCashFlow } from '@/lib/movements';
 import { Money } from '@/components/money';
 import { Trend } from '@/components/trend';
 import { AssetBadge } from '@/components/asset-icons';
@@ -29,37 +30,36 @@ const PAGE = 60;
 
 interface MovementsListProps {
   assets: Asset[];
+  fx: FxRates;
   loading: boolean;
   onSelect: (assetId: string) => void;
 }
 
 /** Cronologia di acquisti, vendite e saldi registrati, raggruppata per mese. */
-export function MovementsList({ assets, loading, onSelect }: MovementsListProps) {
+export function MovementsList({ assets, fx, loading, onSelect }: MovementsListProps) {
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(PAGE);
 
   const all = useMemo(() => buildMovements(assets), [assets]);
   const query = search.trim().toLowerCase();
-  const filtered = all.filter(m => {
+  const filtered = useMemo(() => all.filter(m => {
     if (filter === 'trades' && !isTrade(m)) return false;
     if (filter === 'accounts' && isTrade(m)) return false;
     return !query || m.assetName.toLowerCase().includes(query) || !!m.description?.toLowerCase().includes(query);
-  });
-  const shown = filtered.slice(0, limit);
+  }), [all, filter, query]);
+  // Totali su tutto il mese, anche se l'elenco ne mostra solo una parte
+  const totals = useMemo(() => monthlyCashFlow(filtered, fx), [filtered, fx]);
 
   const months = useMemo(() => {
-    const groups: { key: string; label: string; items: Movement[]; income: number; expense: number }[] = [];
-    for (const m of shown) {
+    const groups: { key: string; label: string; items: Movement[] }[] = [];
+    for (const m of filtered.slice(0, limit)) {
       const key = m.date.slice(0, 7);
-      if (groups.at(-1)?.key !== key) groups.push({ key, label: format(parseISO(m.date), 'MMMM yyyy', { locale: it }), items: [], income: 0, expense: 0 });
-      const group = groups.at(-1)!;
-      group.items.push(m);
-      if (m.kind === 'income') group.income += m.amount;
-      if (m.kind === 'expense') group.expense += m.amount;
+      if (groups.at(-1)?.key !== key) groups.push({ key, label: format(parseISO(m.date), 'MMMM yyyy', { locale: it }), items: [] });
+      groups.at(-1)!.items.push(m);
     }
     return groups;
-  }, [shown]);
+  }, [filtered, limit]);
 
   return (
     <Card className="overflow-hidden">
@@ -98,12 +98,7 @@ export function MovementsList({ assets, loading, onSelect }: MovementsListProps)
             <section key={month.key} aria-label={month.label}>
               <h3 className="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 border-b bg-muted/20 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground sm:px-5">
                 <span>{month.label}</span>
-                {(month.income !== 0 || month.expense !== 0) && (
-                  <span className="font-normal normal-case tracking-normal">
-                    entrate <Money value={month.income} signed className="font-medium text-foreground" />
-                    {' · '}uscite <Money value={month.expense} signed className="font-medium text-foreground" />
-                  </span>
-                )}
+                <MonthTotals totals={totals.get(month.key)} />
               </h3>
               <ul className="divide-y">
                 {month.items.map(m => <MovementRow key={m.id} movement={m} onSelect={onSelect} />)}
@@ -120,6 +115,18 @@ export function MovementsList({ assets, loading, onSelect }: MovementsListProps)
         </>
       )}
     </Card>
+  );
+}
+
+function MonthTotals({ totals }: { totals: MonthlyCashFlow | undefined }) {
+  if (!totals) return null;
+  const { income, expense, converted, missingFx } = totals;
+  return (
+    <span className="font-normal normal-case tracking-normal" title={converted ? 'Importi in valuta convertiti al cambio attuale' : undefined}>
+      entrate {converted && '≈ '}<Money value={income} signed className="font-medium text-foreground" />
+      {' · '}uscite {converted && '≈ '}<Money value={expense} signed className="font-medium text-foreground" />
+      {missingFx.length > 0 && ` (escluso ${missingFx.join(', ')}: cambio non disponibile)`}
+    </span>
   );
 }
 
@@ -143,7 +150,7 @@ function MovementRow({ movement: m, onSelect }: { movement: Movement; onSelect: 
             <Badge variant={m.kind === 'sell' || m.kind === 'expense' ? 'outline' : 'secondary'} className="px-1.5 py-0 text-[11px] font-medium">{MOVEMENT_LABEL[m.kind]}</Badge>
             {trade && (
               <span className="truncate tabular">
-                {formatNumber(m.quantity!)} × <Money value={m.price!} currency={m.currency} />
+                {formatNumber(m.quantity!)} × <Money price value={m.price!} currency={m.currency} />
               </span>
             )}
             {m.description && <span className="truncate">{m.description}</span>}

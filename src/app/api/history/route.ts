@@ -1,6 +1,6 @@
 import type { PricePoint } from '@/lib/portfolio';
 import { isValidSymbol, parseChartHistory } from '@/lib/yahoo-chart';
-import { fetchChart, mapLimit, parseSymbols } from '@/lib/yahoo-edge';
+import { YahooError, fetchChart, mapLimit, parseSymbols } from '@/lib/yahoo-edge';
 
 export const runtime = 'edge';
 
@@ -42,11 +42,14 @@ export async function GET(request: Request) {
 
   const history: Record<string, PricePoint[]> = {};
   const errors: Record<string, string> = {};
+  /** Errori che possono risolversi riprovando: tutti tranne i simboli inesistenti (404) */
+  let temporaryError = false;
   await mapLimit(symbols, 4, async symbol => {
     try {
       history[symbol] = parseChartHistory(await fetchChart(symbol, chartParams), { intraday });
     } catch (error) {
       history[symbol] = [];
+      if (!(error instanceof YahooError && error.status === 404)) temporaryError = true;
       errors[symbol] = error instanceof Error ? error.message : String(error);
     }
   });
@@ -60,9 +63,12 @@ export async function GET(request: Request) {
       headers: {
         'Cache-Control': allFailed
           ? 'no-store'
-          : intraday
-            ? 'public, s-maxage=120, stale-while-revalidate=300'
-            : 'public, s-maxage=21600, stale-while-revalidate=86400',
+          : temporaryError
+            // Risposta incompleta: con la cache lunga il titolo mancante resterebbe tale per ore
+            ? 'public, s-maxage=60'
+            : intraday
+              ? 'public, s-maxage=120, stale-while-revalidate=300'
+              : 'public, s-maxage=21600, stale-while-revalidate=86400',
       },
     },
   );

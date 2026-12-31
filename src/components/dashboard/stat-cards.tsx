@@ -77,15 +77,15 @@ export function StatCards({ summary, loading, dayLabel = 'oggi' }: StatCardsProp
             <span>Conti e investimenti</span>
           )}
         </p>
-        <div className="mt-4 grid grid-cols-2 gap-2" role="list" aria-label="Indicatori">
+        <div className="mt-4 grid grid-cols-1 gap-2 min-[350px]:grid-cols-2" role="list" aria-label="Indicatori">
           <KpiChip label="Liquidità">
-            <Money value={liquidity} className="text-lg font-semibold" />
+            <Money value={liquidity} className="text-base font-semibold min-[380px]:text-lg" />
             <span className="block text-xs text-muted-foreground">
               {lockedLiquidity > 0 ? <>disp. <Money value={liquidity - lockedLiquidity} /></> : `${share(liquidity)} del patrimonio`}
             </span>
           </KpiChip>
           <KpiChip label="Investimenti">
-            <Money value={investments} className="text-lg font-semibold" />
+            <Money value={investments} className="text-base font-semibold min-[380px]:text-lg" />
             <span className="block text-xs">
               {hasDayChange ? <Trend pct={dayChangePct} showIcon={false} /> : <span className="text-muted-foreground">{share(investments)} del patrimonio</span>}
               {hasDayChange && <span className="text-muted-foreground"> {dayLabel}</span>}
@@ -93,20 +93,20 @@ export function StatCards({ summary, loading, dayLabel = 'oggi' }: StatCardsProp
           </KpiChip>
           {lockedLiquidity > 0 && (
             <KpiChip label={<>Liquidità vincolata <InfoHint text={HINTS.locked} /></>}>
-              <Money value={lockedLiquidity} className="text-lg font-semibold" />
+              <Money value={lockedLiquidity} className="text-base font-semibold min-[380px]:text-lg" />
               <span className="block text-xs text-muted-foreground">
                 {lastUnlock ? `fino al ${format(parseISO(lastUnlock), 'dd/MM/yyyy')}` : 'nei conti deposito'}
               </span>
               {lockedInterestNet > 0 && (
-                <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                <span className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
                   interessi <Money value={lockedInterestNet} signed className="text-positive" />
                   <InfoHint text={HINTS.lockedInterest} />
                 </span>
               )}
             </KpiChip>
           )}
-          <KpiChip label={<>Plusvalenze latenti <InfoHint text={HINTS.unrealized} /></>} className={lockedLiquidity > 0 ? undefined : 'col-span-2'}>
-            <Trend value={unrealizedPL} showIcon={false} className="text-lg font-semibold" />
+          <KpiChip label={<>Plusvalenze latenti <InfoHint text={HINTS.unrealized} /></>} className={lockedLiquidity > 0 ? undefined : 'min-[350px]:col-span-2'}>
+            <Trend value={unrealizedPL} showIcon={false} className="text-base font-semibold min-[380px]:text-lg" />
             <span className="block text-xs">
               <Trend pct={unrealizedPLPct} /> <span className="text-muted-foreground">su <Money value={investedCost} /> investiti</span>
             </span>

@@ -99,7 +99,7 @@ export default function Dashboard() {
               dayLabel={dayLabel}
             />
           ) : tab === 'movimenti' ? (
-            <MovementsList assets={assets} loading={loading} onSelect={setSelectedId} />
+            <MovementsList assets={assets} fx={fx} loading={loading} onSelect={setSelectedId} />
           ) : (
             <>
               <StatCards summary={summary} loading={loading} dayLabel={dayLabel} />
