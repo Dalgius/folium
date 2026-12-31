@@ -52,7 +52,7 @@ function manualChange(h: Holding) {
 }
 
 function performanceOf(h: Holding): number {
-  if (h.plPct !== undefined) return h.plPct;
+  if (h.plPct !== undefined) return h.plPctEur ?? h.plPct;
   if (h.deposit) return h.deposit.principal > 0 ? h.deposit.accruedNet / h.deposit.principal : 0;
   return h.group === 'other' ? manualChange(h)?.pct ?? 0 : 0;
 }
@@ -234,8 +234,9 @@ function HoldingRow({ holding: h, onAction }: { holding: Holding; onAction: Hold
       </span>
     );
     detailSub = <span>PMC <Money price value={h.avgPrice ?? 0} currency={asset.currency} /></span>;
-    performance = <Trend value={h.pl} showIcon={false} currency={asset.currency} />;
-    performanceSub = <Trend pct={h.plPct} showIcon={false} />;
+    // In euro, così le righe sommano alla card; senza cambio resta la valuta del titolo
+    performance = <Trend value={h.plEur ?? h.pl} showIcon={false} currency={h.plEur == null ? asset.currency : 'EUR'} />;
+    performanceSub = <Trend pct={h.plPctEur ?? h.plPct} showIcon={false} />;
   } else if (h.deposit) {
     detail = <span>{asset.interestRate?.toLocaleString('it-IT')}% lordo</span>;
     detailSub = asset.maturityDate ? <span>scade il {format(parseISO(asset.maturityDate), 'dd/MM/yyyy')}</span> : <span>senza vincolo</span>;
@@ -261,7 +262,7 @@ function HoldingRow({ holding: h, onAction }: { holding: Holding; onAction: Hold
   }
 
   const mobileTrend = h.plPct !== undefined
-    ? <Trend pct={h.plPct} className="text-xs" />
+    ? <Trend pct={h.plPctEur ?? h.plPct} className="text-xs" />
     : h.deposit
       ? <span className="text-xs text-positive"><Money value={h.deposit.accruedNet} currency={asset.currency} signed /> maturati</span>
       : <span className="text-xs text-muted-foreground">{formatPercent(h.weight, { signed: false, digits: 1 })}</span>;

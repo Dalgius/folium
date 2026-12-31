@@ -39,6 +39,7 @@ const transactionSchema = z.object({
   quantity: number.min(0),
   price: number.min(0),
   fees: optional(number),
+  fxRate: optional(number.positive()),
   accountId: optional(text),
 });
 

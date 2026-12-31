@@ -30,6 +30,10 @@ export interface Position {
   realized: number;
   /** Capitale netto immesso: acquisti - incassi da vendite */
   netInvested: number;
+  /** Gli stessi importi in euro, ciascuno al cambio della propria operazione (null se ne manca uno) */
+  costBasisEur: number | null;
+  realizedEur: number | null;
+  netInvestedEur: number | null;
   firstDate: string | null;
 }
 
@@ -37,20 +41,32 @@ export function sortTransactions(transactions: Transaction[]): Transaction[] {
   return [...transactions].sort((a, b) => (dayKey(a.date) ?? '').localeCompare(dayKey(b.date) ?? ''));
 }
 
-/** Calcola la posizione con il metodo del costo medio ponderato. */
-export function computePosition(transactions: Transaction[] = [], upTo?: string): Position {
+const known = (n: number) => (Number.isFinite(n) ? n : null);
+
+/**
+ * Calcola la posizione con il metodo del costo medio ponderato.
+ * `rateOf` dà il cambio in euro di ciascuna operazione: senza, gli importi in euro sono null.
+ */
+export function computePosition(transactions: Transaction[] = [], upTo?: string, rateOf: (tx: Transaction) => number | null = () => null): Position {
   let quantity = 0;
   let costBasis = 0;
   let realized = 0;
   let netInvested = 0;
+  // Un cambio mancante (NaN) rende sconosciuti tutti gli importi che ne dipendono
+  let costBasisEur = 0;
+  let realizedEur = 0;
+  let netInvestedEur = 0;
   let firstDate: string | null = null;
 
   for (const tx of sortTransactions(transactions)) {
     const day = dayKey(tx.date);
     if (upTo && day && day > upTo) break;
     const fees = tx.fees ?? 0;
+    const rate = rateOf(tx) ?? NaN;
     if (tx.type === 'buy') {
       quantity += tx.quantity;
+      costBasisEur += (tx.quantity * tx.price + fees) * rate;
+      netInvestedEur += (tx.quantity * tx.price + fees) * rate;
       costBasis += tx.quantity * tx.price + fees;
       netInvested += tx.quantity * tx.price + fees;
       if (!firstDate) firstDate = day;
@@ -60,6 +76,10 @@ export function computePosition(transactions: Transaction[] = [], upTo?: string)
       const proceeds = sold * tx.price - fees;
       realized += proceeds - avg * sold;
       costBasis -= avg * sold;
+      const soldCostEur = quantity > 0 ? (costBasisEur / quantity) * sold : 0;
+      realizedEur += proceeds * rate - soldCostEur;
+      costBasisEur -= soldCostEur;
+      netInvestedEur -= proceeds * rate;
       quantity -= sold;
       netInvested -= proceeds;
     }
@@ -69,6 +89,7 @@ export function computePosition(transactions: Transaction[] = [], upTo?: string)
   if (Math.abs(quantity) < 1e-9) {
     quantity = 0;
     costBasis = 0;
+    costBasisEur = 0;
   }
 
   return {
@@ -77,6 +98,9 @@ export function computePosition(transactions: Transaction[] = [], upTo?: string)
     avgPrice: quantity > 0 ? costBasis / quantity : 0,
     realized,
     netInvested,
+    costBasisEur: known(costBasisEur),
+    realizedEur: known(realizedEur),
+    netInvestedEur: known(netInvestedEur),
     firstDate,
   };
 }
@@ -323,6 +347,27 @@ export function depositInterest(asset: Asset, today: Date = new Date()): Deposit
 
 export type FxRates = Record<string, number>;
 
+/**
+ * Da dove viene il cambio di un'operazione: scritto a mano, importo addebitato o accreditato
+ * su un conto in euro, cambio di quel giorno oppure, se manca tutto, cambio attuale.
+ */
+export type RateSource = 'manual' | 'cash' | 'history' | 'current';
+
+export interface TradeRate {
+  /** EUR per 1 unità della valuta del titolo */
+  rate: number;
+  source: RateSource;
+}
+
+/** Cambi delle operazioni sui titoli in valuta (vedi `buildTradeRates`). */
+export type TradeRates = ReadonlyMap<string, TradeRate>;
+
+export const tradeKey = (assetId: string, txId: string) => `${assetId}:${txId}`;
+
+/** Cambio in euro di ogni operazione di un titolo. */
+export const rateOfTrades = (asset: Asset, rates?: TradeRates) => (tx: Transaction): number | null =>
+  asset.currency === BASE_CURRENCY ? 1 : rates?.get(tradeKey(asset.id, tx.id))?.rate ?? null;
+
 export const fxRate = (rates: FxRates, currency: string) =>
   currency === BASE_CURRENCY ? 1 : rates?.[currency] ?? null;
 
@@ -339,10 +384,21 @@ export interface Holding {
   price?: number;
   avgPrice?: number;
   costBasis?: number;
+  /** Costo in euro ai cambi delle operazioni */
   costBasisEur?: number | null;
   pl?: number;
   plPct?: number;
   realized?: number;
+  /** Guadagno in euro: priceEffectEur + fxEffectEur */
+  plEur?: number | null;
+  plPctEur?: number | null;
+  realizedEur?: number | null;
+  /** Guadagno sul prezzo, al cambio attuale */
+  priceEffectEur?: number | null;
+  /** Variazione del cambio sul capitale investito */
+  fxEffectEur?: number | null;
+  /** Almeno un'operazione è convertita al cambio attuale perché manca il suo */
+  fxApprox?: boolean;
   dayChange?: number;
   dayChangeEur?: number | null;
   dayChangePct?: number;
@@ -352,16 +408,18 @@ export interface Holding {
   weight: number;
 }
 
-export function buildHoldings(assets: Asset[], rates: FxRates): Holding[] {
+export function buildHoldings(assets: Asset[], rates: FxRates, tradeRates?: TradeRates): Holding[] {
   const holdings: Holding[] = assets.map(asset => {
     const meta = typeMeta(asset.type);
     const fx = fxRate(rates, asset.currency);
 
     if (meta.isMarket) {
-      const position = computePosition(asset.transactions);
+      const position = computePosition(asset.transactions, undefined, rateOfTrades(asset, tradeRates));
       const price = lastPrice(asset);
       const value = price !== undefined ? position.quantity * price : asset.currentValue ?? 0;
       const pl = value - position.costBasis;
+      const costBasisEur = fx === null ? null : position.costBasisEur ?? position.costBasis * fx;
+      const plEur = fx === null || costBasisEur === null ? null : value * fx - costBasisEur;
       const dayChange = asset.dailyChange !== undefined ? asset.dailyChange * position.quantity : undefined;
       return {
         asset,
@@ -373,10 +431,16 @@ export function buildHoldings(assets: Asset[], rates: FxRates): Holding[] {
         price,
         avgPrice: position.avgPrice,
         costBasis: position.costBasis,
-        costBasisEur: fx === null ? null : position.costBasis * fx,
+        costBasisEur,
         pl,
         plPct: position.costBasis > 0 ? pl / position.costBasis : 0,
         realized: position.realized,
+        plEur,
+        plPctEur: plEur === null ? null : costBasisEur! > 0 ? plEur / costBasisEur! : 0,
+        realizedEur: fx === null ? null : position.realizedEur ?? position.realized * fx,
+        priceEffectEur: fx === null ? null : pl * fx,
+        fxEffectEur: fx === null ? null : position.costBasis * fx - costBasisEur!,
+        fxApprox: (asset.transactions ?? []).some(t => tradeRates?.get(tradeKey(asset.id, t.id))?.source === 'current'),
         dayChange,
         dayChangeEur: dayChange === undefined || fx === null ? null : dayChange * fx,
         dayChangePct: asset.dailyChangePercent,
@@ -479,6 +543,8 @@ export interface PortfolioSummary {
   classAllocation: ClassSlice[];
   /** Valute per cui non è disponibile il cambio (esclusi dai totali) */
   missingFx: string[];
+  /** Titoli con il costo convertito al cambio attuale, perché manca quello di un'operazione */
+  approxFx: string[];
 }
 
 export function summarize(holdings: Holding[], today: string = todayKey()): PortfolioSummary {
@@ -488,6 +554,7 @@ export function summarize(holdings: Holding[], today: string = todayKey()): Port
   let lastUnlock: string | null = null;
   let hasDayChange = false;
   const missingFx = new Set<string>();
+  const approxFx: string[] = [];
 
   for (const h of holdings) {
     if (h.valueEur === null || h.fx === null) {
@@ -498,8 +565,9 @@ export function summarize(holdings: Holding[], today: string = todayKey()): Port
     else if (h.group === 'investments') investments += h.valueEur;
     else other += h.valueEur;
 
-    if (h.costBasis !== undefined) investedCost += h.costBasis * h.fx;
-    if (h.realized) realizedPL += h.realized * h.fx;
+    investedCost += h.costBasisEur ?? 0;
+    realizedPL += h.realizedEur ?? 0;
+    if (h.fxApprox) approxFx.push(h.asset.name);
     if (h.dayChangeEur != null) {
       dayChange += h.dayChangeEur;
       hasDayChange = true;
@@ -541,6 +609,7 @@ export function summarize(holdings: Holding[], today: string = todayKey()): Port
     allocation,
     classAllocation,
     missingFx: Array.from(missingFx),
+    approxFx,
   };
 }
 
@@ -607,6 +676,8 @@ export interface HistoryInput {
   fxHistory: Record<string, PricePoint[]>;
   /** Cambi correnti, usati quando manca lo storico */
   fxNow: FxRates;
+  /** Cambi delle operazioni: il capitale investito non si muove con il cambio */
+  tradeRates?: TradeRates;
   start: string;
   end?: string;
   /** Numero massimo di punti restituiti */
@@ -628,7 +699,7 @@ function carryForward(series: PricePoint[] | undefined, { backfill = false } = {
   };
 }
 
-export function buildHistory({ assets, prices, fxHistory, fxNow, start, end = todayKey(), maxPoints = 400 }: HistoryInput): HistoryPoint[] {
+export function buildHistory({ assets, prices, fxHistory, fxNow, tradeRates, start, end = todayKey(), maxPoints = 400 }: HistoryInput): HistoryPoint[] {
   if (start > end) return [];
 
   const market = assets.filter(a => isMarketAsset(a.type));
@@ -652,7 +723,7 @@ export function buildHistory({ assets, prices, fxHistory, fxNow, start, end = to
     const timeline: { day: string; position: Position }[] = [];
     txs.forEach((tx, i) => {
       const day = dayKey(tx.date) ?? '';
-      const position = computePosition(txs.slice(0, i + 1));
+      const position = computePosition(txs.slice(0, i + 1), undefined, rateOfTrades(asset, tradeRates));
       if (timeline.length && timeline[timeline.length - 1].day === day) timeline[timeline.length - 1].position = position;
       else timeline.push({ day, position });
     });
@@ -676,7 +747,7 @@ export function buildHistory({ assets, prices, fxHistory, fxNow, start, end = to
       const position = state.timeline[state.cursor].position;
       const unitPrice = close ?? position.avgPrice;
       investments += position.quantity * unitPrice * fx;
-      invested += position.netInvested * fx;
+      invested += position.netInvestedEur ?? position.netInvested * fx;
     }
 
     for (const { asset, history, movements } of manualState) {
@@ -698,6 +769,7 @@ export interface IntradayInput {
   /** Cambi infragiornalieri valuta→EUR */
   fxHistory: Record<string, PricePoint[]>;
   fxNow: FxRates;
+  tradeRates?: TradeRates;
   maxPoints?: number;
   /**
    * Aggiunge in testa la chiusura precedente e in coda il valore attuale (prezzi e cambi live):
@@ -707,12 +779,12 @@ export interface IntradayInput {
 }
 
 /** Posizione valida in un certo giorno, per giorni crescenti. */
-function positionCursor(asset: Asset) {
+function positionCursor(asset: Asset, tradeRates?: TradeRates) {
   const txs = sortTransactions(asset.transactions ?? []);
   const timeline: { day: string; position: Position }[] = [];
   txs.forEach((tx, i) => {
     const day = dayKey(tx.date) ?? '';
-    const position = computePosition(txs.slice(0, i + 1));
+    const position = computePosition(txs.slice(0, i + 1), undefined, rateOfTrades(asset, tradeRates));
     if (timeline.length && timeline[timeline.length - 1].day === day) timeline[timeline.length - 1].position = position;
     else timeline.push({ day, position });
   });
@@ -728,7 +800,7 @@ function positionCursor(asset: Asset) {
  * l'unione degli orari di tutti i titoli; ogni prezzo resta valido fino al
  * successivo e, prima del primo, vale il primo noto (le borse aprono a orari diversi).
  */
-export function buildIntradayHistory({ assets, prices, fxHistory, fxNow, maxPoints = 400, anchorToPreviousClose = false }: IntradayInput): HistoryPoint[] {
+export function buildIntradayHistory({ assets, prices, fxHistory, fxNow, tradeRates, maxPoints = 400, anchorToPreviousClose = false }: IntradayInput): HistoryPoint[] {
   const market = assets.filter(a => isMarketAsset(a.type));
   const manual = assets.filter(a => !isMarketAsset(a.type));
 
@@ -753,7 +825,7 @@ export function buildIntradayHistory({ assets, prices, fxHistory, fxNow, maxPoin
 
   const marketState = market.map(asset => ({
     asset,
-    position: positionCursor(asset),
+    position: positionCursor(asset, tradeRates),
     price: carryForward(asset.ticker ? prices[asset.ticker.toUpperCase()] : undefined, { backfill: true }),
   }));
   const manualState = manual.map(asset => ({ asset, history: sortBalances(asset.balanceHistory), movements: asset.cashMovements ?? [] }));
@@ -771,7 +843,7 @@ export function buildIntradayHistory({ assets, prices, fxHistory, fxNow, maxPoin
       const rate = fx(state.asset.currency);
       if (!position || rate === null) continue;
       investments += position.quantity * (close ?? position.avgPrice) * rate;
-      invested += position.netInvested * rate;
+      invested += position.netInvestedEur ?? position.netInvested * rate;
     }
     for (const { asset, history, movements } of manualState) {
       const rate = fx(asset.currency);
@@ -792,11 +864,11 @@ export function buildIntradayHistory({ assets, prices, fxHistory, fxNow, maxPoin
     for (const asset of market) {
       const rate = fxRate(fxNow, asset.currency);
       if (rate === null) continue;
-      const position = computePosition(asset.transactions);
+      const position = computePosition(asset.transactions, undefined, rateOfTrades(asset, tradeRates));
       const price = lastPrice(asset) ?? position.avgPrice;
       const unit = previousClose ? price - (asset.dailyChange ?? 0) : price;
       investments += position.quantity * unit * rate;
-      invested += position.netInvested * rate;
+      invested += position.netInvestedEur ?? position.netInvested * rate;
     }
     for (const { asset, history, movements } of manualState) {
       const rate = fxRate(fxNow, asset.currency);

@@ -4,7 +4,7 @@ import { useId, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
 import type { Asset, Transaction } from '@/types';
-import type { FxRates } from '@/lib/portfolio';
+import { BASE_CURRENCY, type FxRates } from '@/lib/portfolio';
 import { cashAccounts, previewCash, resolveCash, type CashLeg } from '@/lib/trades';
 import { toInput } from '@/lib/forms';
 import { Input } from '@/components/ui/input';
@@ -17,6 +17,8 @@ const NONE = 'none';
 interface CashLegOptions {
   assets: Asset[];
   fx: FxRates;
+  /** Cambio in euro del titolo nel giorno dell'operazione, se noto */
+  dayRate?: number | null;
   /** Valuta del titolo */
   currency: string;
   /** Titolo dell'operazione; manca se deve ancora essere aggiunto */
@@ -27,7 +29,7 @@ interface CashLegOptions {
 }
 
 /** Stato del conto collegato a un'operazione: conto scelto e importo nella sua valuta. */
-export function useCashLeg({ assets, fx, currency, assetId = '', tx, total }: CashLegOptions) {
+export function useCashLeg({ assets, fx, dayRate, currency, assetId = '', tx, total }: CashLegOptions) {
   const [accountId, setAccountId] = useState<string | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   // Cambio già applicato all'operazione in modifica: resta valido finché non si cambia conto
@@ -35,7 +37,9 @@ export function useCashLeg({ assets, fx, currency, assetId = '', tx, total }: Ca
 
   const accounts = cashAccounts(assets);
   const account = accounts.find(a => a.id === accountId) ?? null;
-  const cash = account ? resolveCash({ account, currency, total, fx, rate, typed }) : null;
+  // Su un conto in euro l'importo si propone al cambio di quel giorno, non a quello di oggi
+  const rates = dayRate && account?.currency === BASE_CURRENCY ? { ...fx, [currency]: dayRate } : fx;
+  const cash = account ? resolveCash({ account, currency, total, fx: rates, rate, typed }) : null;
   const preview = account && cash?.amount != null && total !== 0
     ? previewCash(account, { assetId, tx: { ...tx, id: tx.id ?? '' }, amount: cash.amount })
     : null;
@@ -101,7 +105,7 @@ export function CashLegField({ state, showErrors }: { state: ReturnType<typeof u
               ? "Inserisci l'importo in valuta del conto"
               : cash.suggested === null
                 ? "Cambio non disponibile: scrivi l'importo che risulta dalla banca."
-                : "Proposto in base al cambio: correggilo con l'importo reale della banca."}
+                : "Proposto in base al cambio del giorno: correggilo con l'importo reale della banca."}
           </p>
         </div>
       )}

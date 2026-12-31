@@ -7,9 +7,11 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import type { Asset, Transaction, TransactionType } from '@/types';
-import { computePosition, dayKey, lastPrice, oversoldBy, type FxRates } from '@/lib/portfolio';
-import { lastAccountId, linkedCash, type CashLeg } from '@/lib/trades';
-import { notInFuture, optionalNumber, optionalNumberValue, parseDecimal, requiredDate, requiredNumber, thousandsHint, toInput, todayInput } from '@/lib/forms';
+import { BASE_CURRENCY, computePosition, dayKey, lastPrice, oversoldBy, type FxRates } from '@/lib/portfolio';
+import { lastAccountId, linkedCash, tradeTotal, type CashLeg } from '@/lib/trades';
+import { notInFuture, optionalNumber, optionalNumberValue, optionalRate, parseDecimal, requiredDate, requiredNumber, thousandsHint, toInput, todayInput } from '@/lib/forms';
+import { useRateOn } from '@/hooks/use-trade-rates';
+import { RateField } from '@/components/forms/rate-field';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Form } from '@/components/ui/form';
 import { Button } from '@/components/ui/button';
@@ -24,13 +26,10 @@ const baseSchema = z.object({
   quantity: requiredNumber({ positive: true }),
   price: requiredNumber({ positive: true }),
   fees: optionalNumber({ min: 0 }),
+  fxRate: optionalRate(),
 });
 
 type Values = z.infer<typeof baseSchema>;
-
-/** Totale con le commissioni: speso per un acquisto, incassato da una vendita. */
-const totalOf = (type: TransactionType, quantity: number, price: number, fees: number) =>
-  type === 'buy' ? quantity * price + fees : quantity * price - fees;
 
 interface TransactionDialogProps {
   asset: Asset | null;
@@ -64,16 +63,21 @@ export function TransactionDialog({ asset, assets, fx, transaction, open, onOpen
   });
 
   const form = useForm<Values>({ resolver: zodResolver(schema) });
-  const [date, quantity, price, fees] = form.watch(['date', 'quantity', 'price', 'fees']);
-  const total = totalOf(type, parseDecimal(quantity) || 0, parseDecimal(price) || 0, parseDecimal(fees) || 0);
+  const [date, quantity, price, fees, fxRate] = form.watch(['date', 'quantity', 'price', 'fees', 'fxRate']);
+  const total = tradeTotal({ type, quantity: parseDecimal(quantity) || 0, price: parseDecimal(price) || 0, fees: parseDecimal(fees) || 0 });
+  const currency = asset?.currency ?? BASE_CURRENCY;
+  const dayRate = useRateOn(currency, date || todayInput(), fx, open);
   const cashLeg = useCashLeg({
     assets,
     fx,
-    currency: asset?.currency ?? 'EUR',
+    dayRate,
+    currency,
     assetId: asset?.id,
     tx: { id: transaction?.id, type, date: date || todayInput() },
     total,
   });
+  // Con un conto in euro il cambio è già nell'importo addebitato o accreditato
+  const showRate = currency !== BASE_CURRENCY && cashLeg.account?.currency !== BASE_CURRENCY;
 
   useEffect(() => {
     if (!open || !asset) return;
@@ -84,13 +88,14 @@ export function TransactionDialog({ asset, assets, fx, transaction, open, onOpen
         quantity: toInput(transaction.quantity),
         price: toInput(transaction.price, 6),
         fees: toInput(transaction.fees),
+        fxRate: toInput(transaction.fxRate),
       });
       const linked = linkedCash(assets, asset.id, transaction.id);
-      const before = totalOf(transaction.type, transaction.quantity, transaction.price, transaction.fees ?? 0);
+      const before = tradeTotal(transaction);
       cashLeg.reset(linked?.account.id ?? null, linked && before > 0 ? Math.abs(linked.movement.amount) / before : undefined);
     } else {
       setType('buy');
-      form.reset({ date: todayInput(), quantity: '', price: toInput(lastPrice(asset), 4), fees: '' });
+      form.reset({ date: todayInput(), quantity: '', price: toInput(lastPrice(asset), 4), fees: '', fxRate: '' });
       cashLeg.reset(lastAccountId(assets, asset));
     }
     // Solo all'apertura: un aggiornamento dei prezzi non deve cancellare ciò che si sta scrivendo
@@ -107,6 +112,7 @@ export function TransactionDialog({ asset, assets, fx, transaction, open, onOpen
       quantity: parseDecimal(v.quantity),
       price: parseDecimal(v.price),
       fees: optionalNumberValue(v.fees),
+      fxRate: showRate ? optionalNumberValue(v.fxRate?.trim()) : undefined,
     }, cashLeg.leg, transaction?.id);
     if (ok) onOpenChange(false);
   }
@@ -138,6 +144,7 @@ export function TransactionDialog({ asset, assets, fx, transaction, open, onOpen
               <TextField control={form.control} name="fees" label="Commissioni" inputMode="decimal" description={thousandsHint(fees)} suffix={asset.currency} placeholder="0" />
             </div>
             <CashLegField state={cashLeg} showErrors={form.formState.isSubmitted} />
+            {showRate && <RateField control={form.control} name="fxRate" value={fxRate} currency={currency} date={date} dayRate={dayRate} />}
             <div className="flex items-center justify-between rounded-lg bg-muted/60 px-3 py-2 text-sm">
               <span className="text-muted-foreground">{type === 'buy' ? 'Totale da investire' : 'Incasso netto'}</span>
               <Money value={total} currency={asset.currency} className="font-semibold" />

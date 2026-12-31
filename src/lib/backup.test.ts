@@ -49,6 +49,15 @@ describe('file di backup', () => {
     expect(read('\uFEFF' + JSON.stringify(old)).assets).toHaveLength(1);
   });
 
+  it("conserva il cambio scritto a mano e lo conta come differenza", () => {
+    const usa = (fxRate?: number): Asset => ({ ...etf, id: 'usa', currency: 'USD', transactions: [{ id: 't', type: 'buy', date: '2026-03-10', quantity: 1, price: 100, fxRate }] });
+    const saved = read(createBackup([usa(1.085)], new Date())).assets;
+    expect(saved[0].transactions![0].fxRate).toBe(1.085);
+    expect(plan([usa(1.085)], saved).unchanged).toHaveLength(1);
+    expect(plan([usa()], saved).update).toHaveLength(1);
+    expect(error({ assets: [usa(0)] })).toContain('fxRate');
+  });
+
   it('rifiuta i file non validi spiegando il motivo', () => {
     expect(error('{ "assets": [')).toMatch(/danneggiato|JSON/);
     expect(error({ foo: 1 })).toMatch(/non è un backup di Folium/);
