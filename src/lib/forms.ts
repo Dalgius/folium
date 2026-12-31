@@ -21,6 +21,16 @@ export function parseAmount(value: string | number | undefined | null): number {
   return parseDecimal(value);
 }
 
+/**
+ * Avviso per prezzi e quantità: "1.000" vale 1, ma spesso chi lo scrive intende mille.
+ * Il numero non viene corretto da solo, perché "1.250" può essere davvero 1,25.
+ */
+export function thousandsHint(value: string | undefined | null): string | undefined {
+  const s = value?.trim() ?? '';
+  if (!/^[1-9]\d{0,2}\.\d{3}$/.test(s)) return undefined;
+  return `Vale ${toInput(parseDecimal(s))}. Per le migliaia scrivi ${s.replace('.', '')}.`;
+}
+
 /** Numero come stringa nel formato italiano, per precompilare i campi. */
 export function toInput(value: number | undefined | null, maxDigits = 6): string {
   if (value === undefined || value === null || Number.isNaN(value)) return '';

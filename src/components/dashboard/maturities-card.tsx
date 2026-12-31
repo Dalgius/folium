@@ -16,6 +16,8 @@ export function MaturitiesCard({ holdings, onSelect }: { holdings: Holding[]; on
     .sort((a, b) => a.asset.maturityDate!.localeCompare(b.asset.maturityDate!));
 
   if (deposits.length === 0) return null;
+  const expired = deposits.filter(h => h.deposit!.matured).length;
+  const active = deposits.length - expired;
 
   return (
     <Card className="p-5">
@@ -24,8 +26,11 @@ export function MaturitiesCard({ holdings, onSelect }: { holdings: Holding[]; on
           <CalendarClock className="h-4 w-4 text-primary" />
           <h2 className="text-base font-semibold">Scadenze vincoli</h2>
         </div>
-        <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-          {deposits.length === 1 ? '1 attivo' : `${deposits.length} attivi`}
+        <span className="shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+          {[
+            active > 0 && (active === 1 ? '1 attivo' : `${active} attivi`),
+            expired > 0 && (expired === 1 ? '1 scaduto' : `${expired} scaduti`),
+          ].filter(Boolean).join(' · ')}
         </span>
       </div>
       <ul className="mt-4 space-y-4">

@@ -18,34 +18,58 @@ export class YahooError extends Error {
   }
 }
 
-/** Scarica il JSON del grafico provando entrambi gli host di Yahoo. */
-export async function fetchChart(symbol: string, params: Record<string, string>): Promise<unknown> {
-  const query = new URLSearchParams(params).toString();
+/** Attesa massima per un singolo tentativo */
+const TIMEOUT_MS = 5000;
+/** Tempo totale di una richiesta: Vercel interrompe le funzioni Edge che non rispondono entro 25 s */
+const BUDGET_MS = 20_000;
+/** Per quanto tempo un host che non ha risposto viene provato per ultimo */
+const AVOID_MS = 60_000;
+
+/** Scadenza da condividere tra tutte le chiamate a Yahoo della stessa richiesta. */
+export const requestDeadline = () => Date.now() + BUDGET_MS;
+
+const avoidUntil = new Map<string, number>();
+
+/** Scarica un JSON provando entrambi gli host, anche se il primo non risponde o non è raggiungibile. */
+async function fetchJson(path: string, deadline: number, { stopOn404 = false } = {}): Promise<unknown> {
+  const now = Date.now();
+  const avoided = (host: string) => Number((avoidUntil.get(host) ?? 0) > now);
   let lastError: YahooError | null = null;
-  for (const host of HOSTS) {
-    const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?${query}`;
-    const response = await fetch(url, { headers: HEADERS, cache: 'no-store' });
-    if (response.ok) return response.json();
-    const text = (await response.text()).slice(0, 120).trim();
-    lastError = new YahooError(`${host} ${response.status}: ${text}`, response.status);
+  for (const host of [...HOSTS].sort((a, b) => avoided(a) - avoided(b))) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    let response: Response;
+    let text: string;
+    try {
+      response = await fetch(`https://${host}${path}`, { headers: HEADERS, cache: 'no-store', signal: AbortSignal.timeout(Math.min(TIMEOUT_MS, remaining)) });
+      text = await response.text();
+    } catch (error) {
+      avoidUntil.set(host, Date.now() + AVOID_MS);
+      lastError = new YahooError(`${host}: ${error instanceof Error ? error.message : String(error)}`, 0);
+      continue;
+    }
+    if (response.ok) {
+      try {
+        return JSON.parse(text);
+      } catch {
+        lastError = new YahooError(`${host}: risposta non valida`, 0);
+        continue;
+      }
+    }
+    lastError = new YahooError(`${host} ${response.status}: ${text.slice(0, 120).trim()}`, response.status);
     // Simbolo inesistente: inutile provare l'altro host
-    if (response.status === 404) break;
+    if (stopOn404 && response.status === 404) break;
   }
   throw lastError ?? new YahooError('Nessuna risposta da Yahoo', 0);
 }
 
-/** Ricerca di titoli per nome, ticker o ISIN, provando entrambi gli host di Yahoo. */
-export async function fetchSearch(query: string): Promise<unknown> {
-  const params = new URLSearchParams({ q: query, quotesCount: '12', newsCount: '0', listsCount: '0', enableFuzzyQuery: 'false' });
-  let lastError: YahooError | null = null;
-  for (const host of HOSTS) {
-    const response = await fetch(`https://${host}/v1/finance/search?${params}`, { headers: HEADERS, cache: 'no-store' });
-    if (response.ok) return response.json();
-    const text = (await response.text()).slice(0, 120).trim();
-    lastError = new YahooError(`${host} ${response.status}: ${text}`, response.status);
-  }
-  throw lastError ?? new YahooError('Nessuna risposta da Yahoo', 0);
-}
+/** Scarica il JSON del grafico di un simbolo. */
+export const fetchChart = (symbol: string, params: Record<string, string>, deadline = requestDeadline()) =>
+  fetchJson(`/v8/finance/chart/${encodeURIComponent(symbol)}?${new URLSearchParams(params)}`, deadline, { stopOn404: true });
+
+/** Ricerca di titoli per nome, ticker o ISIN. */
+export const fetchSearch = (query: string, deadline = requestDeadline()) =>
+  fetchJson(`/v1/finance/search?${new URLSearchParams({ q: query, quotesCount: '12', newsCount: '0', listsCount: '0', enableFuzzyQuery: 'false' })}`, deadline);
 
 /** Esegue `fn` sugli elementi con al massimo `limit` operazioni contemporanee. */
 export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {

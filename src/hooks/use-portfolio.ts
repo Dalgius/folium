@@ -3,7 +3,7 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Asset, BalanceSnapshot, CashMovement, NewAsset, Transaction } from '@/types';
 import { isMarketAsset } from '@/lib/asset-types';
-import { adjustmentFor, buildHoldings, computePosition, summarize, upsertBalance, type FxRates } from '@/lib/portfolio';
+import { adjustmentFor, buildHoldings, computePosition, invalidSellIds, summarize, upsertBalance, type FxRates } from '@/lib/portfolio';
 import {
   changedAssets, detachTrades, linkedMovements, moveTradeDates, removeSecurity, removeTrade, restoreMovements, saveTrade, type CashLeg,
 } from '@/lib/trades';
@@ -181,7 +181,7 @@ export function usePortfolio() {
    * `undone` riscrive i dati dopo «Annulla», quando un altro salvataggio può averne già scritta una parte.
    */
   const deleteWithUndo = useCallback(
-    ({ title, apply, restore, write, undone, error }: { title: string; apply: () => void; restore: () => void; write: () => Promise<void>; undone?: () => Promise<void>; error: string }) => {
+    ({ title, description, apply, restore, write, undone, error }: { title: string; description?: string; apply: () => void; restore: () => void; write: () => Promise<void>; undone?: () => Promise<void>; error: string }) => {
       const key = newId();
       const commit = async () => {
         pendingRef.current.delete(key);
@@ -196,6 +196,7 @@ export function usePortfolio() {
       pendingRef.current.set(key, { timer: setTimeout(commit, UNDO_MS), commit });
       toast({
         title,
+        description,
         duration: UNDO_MS,
         action: createElement(
           ToastAction,
@@ -372,8 +373,11 @@ export function usePortfolio() {
       if (!tx) return false;
       const linked = linkedMovements(assetsRef.current, assetId, txId);
       const ids = [assetId, ...linked.map(l => l.accountId)];
+      const before = findAsset(assetId)!.transactions!;
+      const uncovered = invalidSellIds(before.filter(t => t.id !== txId)).some(id => !invalidSellIds(before).includes(id));
       deleteWithUndo({
         title: linked.length ? 'Operazione eliminata, saldo del conto ripristinato' : 'Operazione eliminata',
+        description: uncovered ? 'Attenzione: ora una vendita supera le quote possedute in quella data.' : undefined,
         apply: () => updateLocal(list => removeTrade(list, assetId, txId)),
         restore: () => updateLocal(list => restoreMovements(
           list.map(a => (a.id === assetId ? { ...a, transactions: [...(a.transactions ?? []), tx] } : a)),

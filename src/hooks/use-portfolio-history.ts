@@ -69,6 +69,23 @@ export function missingHistory(assets: Asset[], prices: Record<string, PricePoin
     .filter(ticker => !prices[ticker]?.length);
 }
 
+/**
+ * Storico con il prezzo attuale come punto di oggi. La barra di oggi può venire dalla cache
+ * (fino a 6 ore): viene sostituita se il prezzo salvato è di questa giornata.
+ */
+export function withLivePrices(history: Record<string, PricePoint[]>, assets: Asset[], today: string): Record<string, PricePoint[]> {
+  const prices = { ...history };
+  for (const asset of assets) {
+    const ticker = asset.ticker?.toUpperCase();
+    if (!ticker || !asset.lastPrice) continue;
+    const series = prices[ticker] ?? [];
+    const hasToday = !!series.length && series[series.length - 1].date >= today;
+    if (hasToday && dayKey(asset.marketTime) !== today) continue;
+    prices[ticker] = [...series.filter(p => p.date < today), { date: today, close: asset.lastPrice }];
+  }
+  return prices;
+}
+
 interface MarketData {
   key: string;
   prices: Record<string, PricePoint[]>;
@@ -135,16 +152,7 @@ export function usePortfolioHistory(assets: Asset[], fx: FxRates, period: Period
       return buildIntradayHistory({ assets, prices: data.prices, fxHistory: data.fxHistory, fxNow: fx, anchorToPreviousClose: period === '1G' });
     }
     const today = todayKey();
-    // Aggiunge il prezzo live di oggi se lo storico non lo contiene ancora
-    const prices: Record<string, PricePoint[]> = { ...data.prices };
-    for (const asset of assets) {
-      const ticker = asset.ticker?.toUpperCase();
-      if (!ticker || !asset.lastPrice) continue;
-      const series = prices[ticker] ?? [];
-      if (!series.length || series[series.length - 1].date < today) {
-        prices[ticker] = [...series, { date: today, close: asset.lastPrice }];
-      }
-    }
+    const prices = withLivePrices(data.prices, assets, today);
     return buildHistory({ assets, prices, fxHistory: data.fxHistory, fxNow: fx, start, end: today });
   }, [data, assets, fx, start, intraday, period]);
 

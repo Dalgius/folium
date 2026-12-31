@@ -59,7 +59,8 @@ export default function Dashboard() {
   const closeDialog = (open: boolean) => !open && setDialog(null);
   const hasInvestments = holdings.some(h => h.group === 'investments');
   const marketAssets = useMemo(() => assets.filter(a => isMarketAsset(a.type)), [assets]);
-  const dayLabel = useMemo(() => dayChangeLabel(marketAssets.map(a => a.marketTime)), [marketAssets]);
+  // I titoli venduti del tutto non contribuiscono alla variazione
+  const dayLabel = useMemo(() => dayChangeLabel(holdings.filter(h => (h.quantity ?? 0) > 0).map(h => h.asset)), [holdings]);
   const staleCount = useMemo(() => marketAssets.filter(a => isStale(a)).length, [marketAssets]);
 
   const handleAction = (action: HoldingAction, assetId: string) => {
@@ -182,7 +183,7 @@ export default function Dashboard() {
         onDeleteBalance={portfolio.deleteBalance}
         onEditCashMovement={(assetId, movementId) => setDialog({ kind: 'cash', assetId, movementId })}
         onDeleteCashMovement={portfolio.deleteCashMovement}
-        dayLabel={dayLabel}
+        dayLabel={selected ? dayChangeLabel([selected.asset]) : undefined}
       />
     </div>
   );

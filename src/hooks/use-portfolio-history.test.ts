@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Asset } from '@/types';
 import { buildHistory, netWorthChange } from '@/lib/portfolio';
-import { missingHistory, periodStart } from './use-portfolio-history';
+import { missingHistory, periodStart, withLivePrices } from './use-portfolio-history';
 
 const account: Asset = {
   id: 'cc', name: 'Conto', type: 'Conto Bancario', currency: 'EUR', initialValue: 0, currentValue: 0,
@@ -37,5 +37,24 @@ describe('missingHistory', () => {
   it('elenca i titoli in portafoglio senza prezzi storici', () => {
     const assets = [security('OK.MI', 10), security('KO.MI', 10), security('VENDUTO.MI', 0), account];
     expect(missingHistory(assets, { 'OK.MI': [{ date: '2026-01-02', close: 5 }], 'KO.MI': [] })).toEqual(['KO.MI']);
+  });
+});
+
+describe('withLivePrices', () => {
+  const today = '2026-12-31';
+  const base = { id: 'a', name: 'A', type: 'ETF' as const, ticker: 'A.MI', currency: 'EUR', initialValue: 0, currentValue: 0 };
+  const series = { 'A.MI': [{ date: '2026-12-30', close: 10 }, { date: today, close: 11 }] };
+
+  it('sostituisce la barra di oggi, che può venire dalla cache, con il prezzo attuale', () => {
+    const live = withLivePrices(series, [{ ...base, lastPrice: 12, marketTime: `${today}T11:00:00.000Z` }], today);
+    expect(live['A.MI'].map(p => p.close)).toEqual([10, 12]);
+  });
+  it('la tiene se il prezzo salvato è di una seduta precedente', () => {
+    const live = withLivePrices(series, [{ ...base, lastPrice: 9, marketTime: '2026-12-30T16:30:00.000Z' }], today);
+    expect(live['A.MI'].map(p => p.close)).toEqual([10, 11]);
+  });
+  it('aggiunge oggi se manca', () => {
+    const live = withLivePrices({ 'A.MI': [series['A.MI'][0]] }, [{ ...base, lastPrice: 12 }], today);
+    expect(live['A.MI']).toEqual([{ date: '2026-12-30', close: 10 }, { date: today, close: 12 }]);
   });
 });

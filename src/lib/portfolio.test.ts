@@ -1,3 +1,4 @@
+import { format, subDays } from 'date-fns';
 import { describe, expect, it } from 'vitest';
 import type { Asset } from '@/types';
 import {
@@ -18,8 +19,10 @@ import {
   invalidSellIds,
   isStale,
   netWorthChange,
+  oversoldBy,
   periodReturn,
   summarize,
+  todayKey,
   upsertBalance,
 } from './portfolio';
 
@@ -95,6 +98,31 @@ describe('invalidSellIds', () => {
     expect(invalidSellIds(txs)).toEqual(['s1']);
     expect(invalidSellIds([txs[0], { ...txs[1], date: '2024-03-15' }])).toEqual([]);
     expect(invalidSellIds([txs[0], { ...txs[2], quantity: 11 }])).toEqual(['s2']);
+  });
+});
+
+describe('oversoldBy', () => {
+  const buy = { id: 'b', type: 'buy' as const, date: '2026-03-01', quantity: 10, price: 1 };
+  const sell = { id: 's', type: 'sell' as const, date: '2026-04-01', quantity: 8, price: 1 };
+
+  it('segnala una vendita datata prima di avere abbastanza quote', () => {
+    expect(oversoldBy([buy], { ...sell, date: '2026-02-01' })).toEqual({ id: 's', date: '2026-02-01', available: 0 });
+    expect(oversoldBy([buy], { ...sell, quantity: 11 })).toEqual({ id: 's', date: '2026-04-01', available: 10 });
+    expect(oversoldBy([buy], sell)).toBeNull();
+  });
+
+  it('segnala le modifiche che scoprono una vendita successiva', () => {
+    expect(oversoldBy([buy, sell], { ...buy, date: '2026-05-01' })).toMatchObject({ id: 's', available: 0 });
+    expect(oversoldBy([buy, sell], { ...buy, quantity: 5 })).toMatchObject({ id: 's', available: 5 });
+    expect(oversoldBy([buy, sell], { ...buy, quantity: 8 })).toBeNull();
+    // Una vendita inserita prima toglie quote a quella già registrata
+    expect(oversoldBy([buy, sell], { ...sell, id: 's0', date: '2026-03-15', quantity: 5 })).toMatchObject({ id: 's', available: 5 });
+  });
+
+  it('non blocca la correzione di altre operazioni se la vendita era già scoperta', () => {
+    const old = { ...sell, id: 'old', date: '2026-01-01' };
+    expect(oversoldBy([buy, old], { ...buy, price: 2 })).toBeNull();
+    expect(oversoldBy([buy, old], { ...old, price: 2 })).toMatchObject({ id: 'old' });
   });
 });
 
@@ -259,8 +287,13 @@ describe('isStale / dayChangeLabel', () => {
   });
 
   it('parla di "oggi" solo se una quotazione è di oggi', () => {
-    expect(dayChangeLabel([new Date(2026, 9, 20, 9).toISOString()], tuesday)).toBe('oggi');
-    expect(dayChangeLabel([new Date(2026, 9, 19, 17).toISOString(), undefined], tuesday)).toBe('ultima seduta');
+    const at = (type: Asset['type'], ...d: [number, number, number, number]) => ({ type, marketTime: new Date(...d).toISOString() });
+    expect(dayChangeLabel([at('ETF', 2026, 9, 20, 9)], tuesday)).toBe('oggi');
+    expect(dayChangeLabel([at('ETF', 2026, 9, 19, 17), { type: 'Azione' }], tuesday)).toBe('ultima seduta');
+    // Le crypto si scambiano sempre: a borse chiuse non rendono "di oggi" la variazione dei titoli
+    const saturday = new Date(2026, 9, 24, 10);
+    expect(dayChangeLabel([at('ETF', 2026, 9, 23, 17), at('Crypto', 2026, 9, 24, 9)], saturday)).toBe('ultima seduta');
+    expect(dayChangeLabel([at('Crypto', 2026, 9, 24, 9)], saturday)).toBe('oggi');
     expect(dayChangeLabel([], tuesday)).toBe('ultima seduta');
   });
 });
@@ -310,6 +343,18 @@ describe('buildHistory / periodReturn', () => {
     });
     expect(points.length).toBeLessThanOrEqual(101);
     expect(points[points.length - 1].date).toBe('2024-12-31');
+  });
+});
+
+describe('ultimo punto dello storico', () => {
+  it('usa il cambio attuale per oggi e quello storico per i giorni precedenti', () => {
+    const today = todayKey();
+    const yesterday = format(subDays(new Date(), 1), 'yyyy-MM-dd');
+    const usd: Asset = { id: 'u', name: 'Conto USD', type: 'Conto Bancario', currency: 'USD', initialValue: 0, currentValue: 0, balanceHistory: [{ date: '2020-01-01', value: 1000 }] };
+    const input = { assets: [usd], prices: {}, fxHistory: { USD: [{ date: yesterday, close: 0.8 }] }, start: yesterday };
+    expect(buildHistory({ ...input, fxNow: { EUR: 1, USD: 0.9 } }).map(p => p.netWorth)).toEqual([800, 900]);
+    // Senza cambio attuale resta l'ultimo noto
+    expect(buildHistory({ ...input, fxNow: { EUR: 1 } }).map(p => [p.date, p.netWorth])).toEqual([[yesterday, 800], [today, 800]]);
   });
 });
 
