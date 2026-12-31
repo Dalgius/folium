@@ -88,7 +88,7 @@ export default function Dashboard() {
 
         <div className="space-y-6">
           {tab === 'impostazioni' ? (
-            <SettingsPanel assets={assets} />
+            <SettingsPanel assets={assets} onPrepareRestore={portfolio.prepareRestore} onRestore={portfolio.restore} />
           ) : !loading && assets.length === 0 ? (
             <EmptyState onAdd={initial => setDialog({ kind: 'add', initial })} />
           ) : tab === 'posizioni' ? (

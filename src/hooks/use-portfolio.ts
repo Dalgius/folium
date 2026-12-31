@@ -8,7 +8,8 @@ import {
   changedAssets, detachTrades, linkedMovements, moveTradeDates, removeSecurity, removeTrade, restoreMovements, saveTrade, type CashLeg,
 } from '@/lib/trades';
 import { newId } from '@/lib/utils';
-import { addAsset, getAssets, newAssetId, saveAsset, saveAssets, savePrices } from '@/services/asset.service';
+import { MAX_WRITES, planRestore, type RestorePlan } from '@/lib/backup';
+import { addAsset, getAssets, newAssetId, replaceAssets, saveAsset, saveAssets, savePrices } from '@/services/asset.service';
 import { getExchangeRates, getQuotes } from '@/lib/market';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
@@ -555,6 +556,46 @@ export function usePortfolio() {
     [deleteWithUndo],
   );
 
+  /**
+   * Confronta un backup con i dati attuali, riletti dal database: la pagina potrebbe
+   * essere aperta da tempo. Le eliminazioni in attesa di «Annulla» vengono prima scritte,
+   * altrimenti scadrebbero dopo il ripristino.
+   */
+  const prepareRestore = useCallback(async (backup: Asset[]): Promise<{ current: Asset[]; plan: RestorePlan }> => {
+    await Promise.all([...pendingRef.current.values()].map(({ timer, commit }) => {
+      clearTimeout(timer);
+      return commit();
+    }));
+    const current = await getAssets();
+    assetsRef.current = current;
+    setAssets(current);
+    return { current, plan: planRestore(current, backup, newAssetId) };
+  }, []);
+
+  /** Sostituisce i dati attuali con quelli del backup: o tutti o nessuno. */
+  const restore = useCallback(
+    async (plan: RestorePlan) => {
+      const write = [...plan.create, ...plan.update];
+      if (write.length + plan.remove.length > MAX_WRITES) {
+        toast({ title: 'Backup troppo grande', description: `Il ripristino richiede più di ${MAX_WRITES} modifiche in una volta. I dati non sono cambiati.`, variant: 'destructive' });
+        return false;
+      }
+      try {
+        const saved = new Map((await replaceAssets(write, plan.remove.map(a => a.id))).map(a => [a.id, a]));
+        const list = plan.assets.map(a => saved.get(a.id) ?? a);
+        assetsRef.current = list;
+        setAssets(list);
+        toast({ title: 'Backup ripristinato', description: `${list.length} asset in portafoglio` });
+        refreshMarket(list);
+        return true;
+      } catch (error) {
+        fail('Ripristino non riuscito: i dati non sono cambiati.', error);
+        return false;
+      }
+    },
+    [fail, toast, refreshMarket],
+  );
+
   const holdings = useMemo(() => buildHoldings(assets, fx), [assets, fx]);
   const summary = useMemo(() => summarize(holdings), [holdings]);
 
@@ -582,6 +623,8 @@ export function usePortfolio() {
     deleteBalance,
     updateDetails,
     remove,
+    prepareRestore,
+    restore,
   };
 }
 

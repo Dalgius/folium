@@ -192,6 +192,24 @@ export async function saveAssets(assets: Asset[], { create, remove }: { create?:
   return saved;
 }
 
+/**
+ * Ripristino di un backup: riscrive per intero i documenti indicati ed elimina gli altri,
+ * in un'unica scrittura atomica. A differenza di saveAssets non lascia campi preesistenti.
+ */
+export async function replaceAssets(write: Asset[], remove: string[]): Promise<Asset[]> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Devi essere loggato per ripristinare un backup.');
+  const batch = writeBatch(db);
+  const saved = write.map(asset => {
+    const data = stripUndefined(withDerivedFields(asset));
+    batch.set(doc(db, COLLECTION, asset.id), { ...data, userId: user.uid });
+    return { ...asset, userId: user.uid, ...pickDerived(data) };
+  });
+  remove.forEach(id => batch.delete(doc(db, COLLECTION, id)));
+  await batch.commit();
+  return saved;
+}
+
 /** Aggiorna in blocco i prezzi di mercato con una sola scrittura. */
 export async function savePrices(
   updates: { id: string; lastPrice: number; dailyChange?: number; dailyChangePercent?: number; currentValue: number; marketTime?: string }[],

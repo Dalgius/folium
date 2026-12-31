@@ -1,18 +1,21 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { signOut } from 'firebase/auth';
 import { useTheme } from 'next-themes';
 import { format } from 'date-fns';
-import { Download, FileJson, LogOut } from 'lucide-react';
+import { Download, FileJson, LogOut, RotateCcw } from 'lucide-react';
 import type { Asset } from '@/types';
 import { auth } from '@/lib/firebase';
+import { createBackup } from '@/lib/backup';
 import { buildMovements, movementsToCsv } from '@/lib/movements';
+import { download } from '@/lib/download';
 import { useAuth } from '@/hooks/use-auth';
 import { usePrivacy } from '@/hooks/use-privacy';
 import { Segmented } from '@/components/segmented';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { RestoreDialog, type RestoreActions } from '@/components/forms/restore-dialog';
 
 type Theme = 'light' | 'dark' | 'system';
 
@@ -27,24 +30,15 @@ const AMOUNTS: { value: 'shown' | 'hidden'; label: string }[] = [
   { value: 'hidden', label: 'Nascosti' },
 ];
 
-function download(name: string, content: string, type: string) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-export function SettingsPanel({ assets }: { assets: Asset[] }) {
+export function SettingsPanel({ assets, onPrepareRestore, onRestore }: { assets: Asset[] } & RestoreActions) {
+  const [restoring, setRestoring] = useState(false);
   const { user } = useAuth();
   const { theme, setTheme } = useTheme();
   const { hidden, toggle } = usePrivacy();
   const stamp = format(new Date(), 'yyyy-MM-dd');
 
   function exportJson() {
-    const data = assets.map(({ userId: _userId, ...asset }) => asset);
-    download(`folium-backup-${stamp}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), assets: data }, null, 2), 'application/json');
+    download(`folium-backup-${stamp}.json`, createBackup(assets), 'application/json');
   }
 
   function exportCsv() {
@@ -82,7 +76,14 @@ export function SettingsPanel({ assets }: { assets: Asset[] }) {
             <FileJson /> Scarica JSON
           </Button>
         </Row>
+        <Row label="Ripristina da backup" description="Sostituisce i dati attuali con quelli di un file JSON. Prima di confermare vedi che cosa cambia.">
+          <Button variant="outline" onClick={() => setRestoring(true)}>
+            <RotateCcw /> Ripristina
+          </Button>
+        </Row>
       </Section>
+
+      <RestoreDialog open={restoring} onOpenChange={setRestoring} onPrepareRestore={onPrepareRestore} onRestore={onRestore} />
     </div>
   );
 }
